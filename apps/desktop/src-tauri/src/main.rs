@@ -76,6 +76,7 @@ struct SettingsDto {
     style_work: &'static str,
     style_email: &'static str,
     style_other: &'static str,
+    style_own: String,
     cleanup: &'static str,
     transforms_enabled: &'static str,
     transform_auto: String,
@@ -666,6 +667,7 @@ fn settings(app: State<'_, App>) -> SettingsDto {
         style_work: settings.style_work.as_str(),
         style_email: settings.style_email.as_str(),
         style_other: settings.style_other.as_str(),
+        style_own: settings.style_own,
         cleanup: settings.cleanup.as_str(),
         transforms_enabled: if settings.transforms_enabled { "on" } else { "off" },
         transform_auto: settings.transform_auto,
@@ -762,6 +764,7 @@ fn is_valid_setting(key: &str, value: &str) -> bool {
         "locale" => yozma_core::Locale::parse(value).is_some(),
         "retention" => Retention::parse(value).is_some(),
         "style_personal" | "style_work" | "style_email" | "style_other" => TextStyle::parse(value).is_some(),
+        "style_own" => value.chars().count() <= yozma_core::settings::MAX_OWN_STYLE_CHARS,
         "cleanup" => Cleanup::parse(value).is_some(),
         "transforms_enabled" => matches!(value, "on" | "off"),
         // Any key: a transform that is gone by the time it matters simply does not run.
@@ -1300,6 +1303,9 @@ mod tests {
         assert!(!is_valid_setting("launch_at_login", "yes"));
         assert!(is_valid_setting("style_work", "very_casual"));
         assert!(!is_valid_setting("style_work", "loud"));
+        assert!(is_valid_setting("style_work", "own"));
+        assert!(is_valid_setting("style_own", "Qisqa va samimiy"));
+        assert!(!is_valid_setting("style_own", &"x".repeat(501)));
         assert!(is_valid_setting("cleanup", "medium"));
         assert!(!is_valid_setting("cleanup", "heavy"));
         assert!(is_valid_setting("transforms_enabled", "off"));

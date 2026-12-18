@@ -446,9 +446,9 @@ private val TEXTS: Map<String, Array<String>> = mapOf(
     "settings.apostrophe" to arrayOf("[[Oʻ]] va [[gʻ]]", "oʻ и gʻ", "oʻ and gʻ"),
     "settings.style" to arrayOf("Uslub", "Стиль", "Style"),
     "settings.styleHint" to arrayOf(
-        "Faqat tiniş belgilari va boş harflar özgaradi, sözlar heç qaçon. Hamma ilovada bir xil.",
-        "Меняются только знаки препинания и заглавные буквы, слова никогда. Во всех приложениях одинаково.",
-        "Only punctuation and capital letters change, never the words. The same in every app.",
+        "Rasmiy, Erkin va Juda erkin faqat tiniş belgilari va boş harflarni özgartiradi, sözlarni emas. Hamma ilovada bir xil.",
+        "Формальный, Свободный и Очень свободный меняют только знаки препинания и заглавные буквы, не слова. Во всех приложениях одинаково.",
+        "Formal, Casual and Very casual change only punctuation and capital letters, not the words. The same in every app.",
     ),
     "settings.styleLocked" to arrayOf(
         "Uslub Plus va Pro tariflarida. Free tarifida matn “Rasmiy” körinişda qöyiladi.",
@@ -458,6 +458,19 @@ private val TEXTS: Map<String, Array<String>> = mapOf(
     "style.formal" to arrayOf("Rasmiy", "Формальный", "Formal"),
     "style.casual" to arrayOf("Erkin", "Свободный", "Casual"),
     "style.veryCasual" to arrayOf("Juda erkin", "Очень свободный", "Very casual"),
+    "style.own" to arrayOf("Özimniki", "Свой", "My own"),
+    "style.ownBody" to arrayOf(
+        "Matn siz yozgan tasvirga qarab qayta yoziladi. Buning uçun internet kerak.",
+        "Текст переписывается по вашему описанию. Для этого нужен интернет.",
+        "The text is rewritten to match your description. This needs the internet.",
+    ),
+    "style.ownHint" to arrayOf("Masalan: qisqa, samimiy, ortiqça vergulsiz.", "Например: коротко, дружелюбно, без лишних запятых.", "For example: short, friendly, no extra commas."),
+    "style.ownSave" to arrayOf("Saqlaş", "Сохранить", "Save"),
+    "style.ownEmpty" to arrayOf(
+        "Tasvir yozilmagunça matn “Rasmiy” körinişda qoladi.",
+        "Пока описания нет, текст остаётся в виде «Формальный».",
+        "Until you write a description, the text stays Formal.",
+    ),
     "style.sample" to arrayOf(
         "Salom, ertaga tuşlikka çiqamizmi? Soat 12 da bölsa, menga qulay.",
         "Привет, завтра пойдём на обед? Если в 12, мне удобно.",

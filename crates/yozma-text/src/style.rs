@@ -1,5 +1,6 @@
-//! How a text is dressed for where it is going, by rule. "Official" is a rewrite by a model, so
-//! here it is the same as Formal, which is also what is left if the model cannot be reached.
+//! How a text is dressed for where it is going, by rule. "Official" and "Own" are rewrites by a
+//! model, so here they are the same as Formal, which is also what is left if the model cannot be
+//! reached.
 
 use crate::map_sentence_starts;
 
@@ -10,6 +11,8 @@ pub enum TextStyle {
     Casual,
     VeryCasual,
     Official,
+    /// The person's own description of how the text should read, applied by a model. Plus and Pro.
+    Own,
 }
 
 impl TextStyle {
@@ -19,11 +22,14 @@ impl TextStyle {
             TextStyle::Casual => "casual",
             TextStyle::VeryCasual => "very_casual",
             TextStyle::Official => "official",
+            TextStyle::Own => "own",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [TextStyle::Formal, TextStyle::Casual, TextStyle::VeryCasual, TextStyle::Official].into_iter().find(|style| style.as_str() == value)
+        [TextStyle::Formal, TextStyle::Casual, TextStyle::VeryCasual, TextStyle::Official, TextStyle::Own]
+            .into_iter()
+            .find(|style| style.as_str() == value)
     }
 }
 
@@ -37,7 +43,7 @@ fn without_final_period(text: &str) -> &str {
 
 pub fn apply_style(text: &str, style: TextStyle) -> String {
     match style {
-        TextStyle::Formal | TextStyle::Official => text.to_string(),
+        TextStyle::Formal | TextStyle::Official | TextStyle::Own => text.to_string(),
         TextStyle::Casual => without_final_period(text).to_string(),
         // Only the capital a sentence start gave it. Every other capital is someone's name.
         TextStyle::VeryCasual => map_sentence_starts(without_final_period(text), |ch, out| out.extend(ch.to_lowercase())),
@@ -78,7 +84,7 @@ mod tests {
 
     #[test]
     fn styles_survive_being_written_down() {
-        for style in [TextStyle::Formal, TextStyle::Casual, TextStyle::VeryCasual, TextStyle::Official] {
+        for style in [TextStyle::Formal, TextStyle::Casual, TextStyle::VeryCasual, TextStyle::Official, TextStyle::Own] {
             assert_eq!(TextStyle::parse(style.as_str()), Some(style));
         }
         assert_eq!(TextStyle::parse("loud"), None);

@@ -204,11 +204,17 @@ pub struct Settings {
     pub style_work: TextStyle,
     pub style_email: TextStyle,
     pub style_other: TextStyle,
+    /// What the person wrote for their own style; empty until they write it.
+    pub style_own: String,
     pub cleanup: Cleanup,
     pub transforms_enabled: bool,
     /// A transform applied to every dictation; empty for none.
     pub transform_auto: String,
 }
+
+/// How long a description of one's own style may be. The backend takes 1 000 characters of
+/// instruction, and the words around it need room too.
+pub const MAX_OWN_STYLE_CHARS: usize = 500;
 
 impl Settings {
     pub fn style_for(&self, group: StyleGroup) -> TextStyle {
@@ -242,6 +248,7 @@ impl Default for Settings {
             style_work: TextStyle::Formal,
             style_email: TextStyle::Formal,
             style_other: TextStyle::Formal,
+            style_own: String::new(),
             cleanup: Cleanup::default(),
             transforms_enabled: true,
             transform_auto: String::new(),

@@ -47,6 +47,8 @@ export interface Settings {
   style_work: string;
   style_email: string;
   style_other: string;
+  /** What the person wrote for their own style. */
+  style_own: string;
   cleanup: "none" | "light" | "medium";
   transforms_enabled: "on" | "off";
   /** Which transform runs on every dictation. Empty means none. */

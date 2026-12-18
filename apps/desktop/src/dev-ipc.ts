@@ -52,6 +52,7 @@ const state: Settings = {
   style_work: "formal",
   style_email: "formal",
   style_other: "formal",
+  style_own: "",
   cleanup: "light",
   transforms_enabled: "on",
   transform_auto: "",

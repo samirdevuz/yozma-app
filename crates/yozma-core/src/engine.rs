@@ -197,16 +197,26 @@ fn primary_provider(deps: &Deps, settings: &Settings) -> Arc<dyn SttProvider> {
     }
 }
 
-/// What a dictation needs from a model, if anything. A transform someone asked for comes first.
-fn rewrite_task(settings: &Settings, transforms: &[Transform]) -> Option<RewriteTask> {
+/// What a dictation needs from a model, if anything. A transform someone asked for comes first,
+/// then their own style.
+fn rewrite_task(settings: &Settings, transforms: &[Transform], style: TextStyle) -> Option<RewriteTask> {
     if settings.transforms_enabled
         && let Some(TransformAction::Edit(task)) =
             transforms.iter().find(|transform| transform.key == settings.transform_auto).map(Transform::action)
     {
         return Some(task);
     }
+    if style == TextStyle::Own {
+        return Some(RewriteTask::Instruction(own_style_instruction(&settings.style_own)));
+    }
     // A style changes punctuation and capitals by rule, never words, so no style asks a model.
     (settings.cleanup == Cleanup::Medium).then_some(RewriteTask::Style("smooth"))
+}
+
+/// The person's own words for how their text should read, put to the model as a style rather than
+/// a one-off edit, so it keeps what was said and changes only how it reads.
+fn own_style_instruction(described: &str) -> String {
+    format!("Rewrite the text in this style, keeping its meaning, facts and language: {}", described.trim())
 }
 
 /// Sends text to a model on its own thread. Whichever comes first counts, the answer or the
@@ -658,13 +668,15 @@ impl Engine {
             mode: self.settings.stt_mode,
             // Only the broad kind, as in the history; the program's name never leaves.
             app: target.map(|target| app_category(&target.process_name)),
-            style: self.chosen_style().map(TextStyle::as_str),
+            // The own style is a rewrite after the words are in, so speech hears it as Formal.
+            style: self.chosen_style().map(|style| if style == TextStyle::Own { TextStyle::Formal } else { style }.as_str()),
         };
         self.stt = Some(provider.open(request, events));
     }
 
     /// Styles are for Plus and Pro: `None` on Free, whatever was chosen. "Official" rewrote words
     /// through a model, which Yozma no longer does, so a choice left over from it counts as Formal.
+    /// So does the own style while nothing is written for it.
     fn chosen_style(&self) -> Option<TextStyle> {
         if !self.deps.limits.paid() {
             return None;
@@ -672,6 +684,7 @@ impl Engine {
         let target = self.current.as_ref().and_then(|current| current.target.as_ref());
         Some(match self.settings.style_for(target.map_or(StyleGroup::Other, |target| style_group(&target.process_name))) {
             TextStyle::Official => TextStyle::Formal,
+            TextStyle::Own if self.settings.style_own.trim().is_empty() => TextStyle::Formal,
             style => style,
         })
     }
@@ -700,7 +713,7 @@ impl Engine {
             current.record.raw = Some(raw);
             current.record.normalized = Some(processed.normalized.clone());
         }
-        let task = rewrite_task(&self.settings, &self.transforms).filter(|_| !processed.snippet_fired);
+        let task = rewrite_task(&self.settings, &self.transforms, self.style_now()).filter(|_| !processed.snippet_fired);
         let input = self.finish_text(processed.final_text);
         if let Some(current) = &mut self.current {
             current.record.dictionary_fixes = processed.dictionary_fixes;

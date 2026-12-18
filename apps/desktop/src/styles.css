@@ -1080,6 +1080,17 @@ input[type="text"] {
   border-top: 1px solid var(--line);
 }
 
+.group-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.group-row.stacked textarea {
+  width: 100%;
+  resize: vertical;
+}
+
 .group-row h3 {
   font-size: 13px;
   font-weight: 500;

@@ -81,6 +81,8 @@ interface Actions : LibraryActions {
     fun saveLanguages(languages: List<String>, cyrillic: Boolean, apostrophe: String)
     /** One style for every app: punctuation and capitals only, Plus and Pro only. */
     fun setStyle(style: String)
+    /** The person's own style in their words, which a model applies; Plus and Pro only. */
+    fun setOwnStyle(text: String)
     fun startBubble()
     fun stopBubble()
     fun finishSetup()

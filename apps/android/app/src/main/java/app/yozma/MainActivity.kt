@@ -227,6 +227,13 @@ class MainActivity : ComponentActivity(), Actions {
         }
     }
 
+    override fun setOwnStyle(text: String) {
+        Core.run(this, { core -> core.setOwnStyle(text) }) { result ->
+            result.onFailure { Diag.log("Öz uslub saqlanmadi: ${it.javaClass.simpleName}") }
+            reload()
+        }
+    }
+
     override fun startBubble() {
         if (!Permissions.overlay(this)) return
         // Started from here, while this screen is in front: that is what lets the service hold

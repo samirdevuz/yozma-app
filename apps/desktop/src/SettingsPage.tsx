@@ -173,10 +173,19 @@ function System({ current, onChoose }: Shared) {
 /** One choice for every app: the engine keeps a key per kind of app, so all four are set. */
 export const STYLE_KEYS = ["style_personal", "style_work", "style_email", "style_other"] as const;
 export type StyleRule = "formal" | "casual" | "very_casual";
+export type StyleChoice = StyleRule | "own";
+
+/** How long a description of one's own style may be; the engine's MAX_OWN_STYLE_CHARS. */
+export const MAX_OWN_STYLE = 500;
 
 /** "Official" rewrote words through a model and is gone; a choice left from it reads as Formal. */
 export function styleRule(value: string): StyleRule {
   return value === "casual" || value === "very_casual" ? value : "formal";
+}
+
+/** What the menu shows: the rules, or one's own style, which a model applies. */
+export function styleChoice(value: string): StyleChoice {
+  return value === "own" ? "own" : styleRule(value);
 }
 
 /**
@@ -212,16 +221,18 @@ export function styled(text: string, rule: StyleRule): string {
   return out;
 }
 
-const STYLE_LABELS: Record<StyleRule, MessageKey> = {
+const STYLE_LABELS: Record<StyleChoice, MessageKey> = {
   formal: "settings.styleFormal",
   casual: "settings.styleCasual",
   very_casual: "settings.styleVeryCasual",
+  own: "settings.styleOwn",
 };
 
-const STYLE_BODIES: Record<StyleRule, MessageKey> = {
+const STYLE_BODIES: Record<StyleChoice, MessageKey> = {
   formal: "settings.styleFormalBody",
   casual: "settings.styleCasualBody",
   very_casual: "settings.styleVeryCasualBody",
+  own: "settings.styleOwnBody",
 };
 
 function Style({ current, onChoose }: Shared) {
@@ -230,7 +241,13 @@ function Style({ current, onChoose }: Shared) {
   const [plansOpen, setPlansOpen] = useState(false);
   // Plus and Pro only; Free keeps the text as Formal whatever was chosen, as the engine does.
   const locked = plan === "free";
-  const chosen = locked ? "formal" : styleRule(current.style_other);
+  const chosen = locked ? "formal" : styleChoice(current.style_other);
+  const [described, setDescribed] = useState(current.style_own);
+  useEffect(() => setDescribed(current.style_own), [current.style_own]);
+  const save = () => {
+    const text = described.trim();
+    if (text !== current.style_own) onChoose("style_own", text);
+  };
   return (
     <>
       <h1>{t("settings.style")}</h1>
@@ -258,20 +275,40 @@ function Style({ current, onChoose }: Shared) {
               for (const key of STYLE_KEYS) onChoose(key, event.target.value);
             }}
           >
-            {(Object.keys(STYLE_LABELS) as StyleRule[]).map((rule) => (
+            {(Object.keys(STYLE_LABELS) as StyleChoice[]).map((rule) => (
               <option key={rule} value={rule}>
                 {t(STYLE_LABELS[rule])}
               </option>
             ))}
           </Select>
         </div>
-        <div className="group-row">
-          <div>
-            <h3>{t("settings.styleSample")}</h3>
-            <p>{styled(t("settings.styleSampleText"), chosen)}</p>
-            <p>{t(STYLE_BODIES[chosen])}</p>
+        {chosen === "own" ? (
+          <div className="group-row stacked">
+            <div>
+              <h3>{t("settings.styleOwnLabel")}</h3>
+              <p>{t(STYLE_BODIES.own)}</p>
+            </div>
+            <textarea
+              className="field tall"
+              rows={3}
+              maxLength={MAX_OWN_STYLE}
+              aria-label={t("settings.styleOwnLabel")}
+              placeholder={t("settings.styleOwnHint")}
+              value={described}
+              onChange={(event) => setDescribed(event.target.value)}
+              onBlur={save}
+            />
+            {described.trim() === "" && <p className="muted">{t("settings.styleOwnEmpty")}</p>}
           </div>
-        </div>
+        ) : (
+          <div className="group-row">
+            <div>
+              <h3>{t("settings.styleSample")}</h3>
+              <p>{styled(t("settings.styleSampleText"), chosen)}</p>
+              <p>{t(STYLE_BODIES[chosen])}</p>
+            </div>
+          </div>
+        )}
       </div>
       {plansOpen && <PlansDialog onClose={() => setPlansOpen(false)} />}
     </>

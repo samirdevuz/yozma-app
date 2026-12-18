@@ -629,6 +629,9 @@ fn read_settings(connection: &Connection) -> rusqlite::Result<Settings> {
             *style = chosen;
         }
     }
+    if let Some(value) = get_setting(connection, "style_own")? {
+        settings.style_own = value;
+    }
     if let Some(cleanup) = get_setting(connection, "cleanup")?.as_deref().and_then(Cleanup::parse) {
         settings.cleanup = cleanup;
     }

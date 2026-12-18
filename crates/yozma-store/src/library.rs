@@ -32,6 +32,7 @@ const SYNCED_SETTINGS: &[&str] = &[
     "style_work",
     "style_email",
     "style_other",
+    "style_own",
     "cleanup",
     "transforms_enabled",
     "sounds",

@@ -209,12 +209,15 @@ pub struct PhoneSettings {
     /// The person agreed to donate their voice to improve the model.
     pub donate_voice: bool,
     /// `formal`, `casual` or `very_casual`: punctuation and capitals only, Plus and Pro only.
+    /// `own`: a model rewrites the text as `style_own` describes, Plus and Pro only.
     pub style: String,
+    /// How the person describes their own style, at most 500 characters.
+    pub style_own: String,
 }
 
 /// The styles a person may choose. "Official" rewrote words through a model and is gone: a choice
-/// left from it reads as Formal.
-const STYLES: [&str; 3] = ["formal", "casual", "very_casual"];
+/// left from it reads as Formal. "Own" is the person's own description, which a model applies.
+const STYLES: [&str; 4] = ["formal", "casual", "very_casual", "own"];
 const STYLE_KEYS: [&str; 4] = ["style_personal", "style_work", "style_email", "style_other"];
 
 fn chosen_style(style: yozma_text::TextStyle) -> String {
@@ -453,6 +456,7 @@ impl Yozma {
             locale: settings.locale.as_str().to_string(),
             donate_voice: settings.donate_voice,
             style: chosen_style(settings.style_other),
+            style_own: settings.style_own,
         }
     }
 
@@ -465,6 +469,15 @@ impl Yozma {
             self.set(key, &style)?;
         }
         Ok(())
+    }
+
+    /// The person's own style, in their words. It applies only while the style is `own`.
+    pub fn set_own_style(&self, text: String) -> Result<(), MobileError> {
+        let text = text.trim();
+        if text.chars().count() > yozma_core::settings::MAX_OWN_STYLE_CHARS {
+            return Err(MobileError::Invalid);
+        }
+        self.set("style_own", text)
     }
 
     /// Yes or no on the backend first: only then does the switch here change. A no deletes every
@@ -897,6 +910,12 @@ mod tests {
         yozma.set_retention("never".into()).unwrap();
         assert_eq!(yozma.retention(), "never");
         assert_eq!(yozma.set_retention("week".into()), Err(MobileError::Invalid));
+
+        yozma.set_style("own".into()).unwrap();
+        yozma.set_own_style("  qisqa va samimiy  ".into()).unwrap();
+        let settings = yozma.settings();
+        assert_eq!((settings.style.as_str(), settings.style_own.as_str()), ("own", "qisqa va samimiy"));
+        assert_eq!(yozma.set_own_style("a".repeat(501)), Err(MobileError::Invalid));
     }
 
     #[test]
