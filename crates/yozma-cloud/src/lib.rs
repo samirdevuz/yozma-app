@@ -6,6 +6,7 @@
 mod client;
 mod credentials;
 mod donate;
+mod files;
 mod library;
 mod login;
 mod rewrite;
@@ -15,10 +16,11 @@ mod usage;
 
 pub use client::{
     Access, Account, Announcement, Cloud, CloudConfig, CloudError, Entitlements, ErrorKind, Features, LoginCheck, Onboarded, PlanLimits,
-    Quota, Referral, ReferralTrial, Surface, WaitlistPlace,
+    PlanUsage, Quota, Referral, ReferralTrial, Surface, WaitlistPlace,
 };
 pub use credentials::{CredentialStore, MemoryCredentials};
 pub use donate::{Donor, SizeLimit, Wanted};
+pub use files::{FilePart, FilePartRequest, FileUsage};
 pub use library::{LibrarySync, SyncReport, sync_library};
 pub use login::{LoginProblem, Provider};
 pub use rewrite::CloudRewriter;

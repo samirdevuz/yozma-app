@@ -34,7 +34,7 @@ describe("the four languages", () => {
 
   it("Cyrillic Uzbek has not been left in Latin, apart from names", () => {
     for (const key of keys) {
-      const text = MESSAGES["uz-Cyrl"][key].replace(/Yozma|Google|Gemini|Telegram|Instagram|YouTube|Gmail|\bX\b|Windows|Caps Lock|Bluetooth|ChatGPT|Email|Ctrl|Alt|Pause|Scroll Lock|macOS|\bFn\b|F13|F20|\bAI\b|Payme|peymi|peyme|\bF\b|\bPro\b|\bPlus\b|\bCustom\b|\{\w+\}/g, "");
+      const text = MESSAGES["uz-Cyrl"][key].replace(/Yozma|Google|Gemini|Telegram|Instagram|YouTube|Gmail|\bX\b|Windows|Caps Lock|Bluetooth|ChatGPT|Email|Ctrl|Alt|Pause|Scroll Lock|macOS|\bFn\b|F13|F20|\bAI\b|Payme|peymi|peyme|\bF\b|\bPro\b|\bPlus\b|\bCustom\b|\bmp3\b|\bm4a\b|\bogg\b|\bwav\b|\bflac\b|\{\w+\}/g, "");
       expect(text, key).not.toMatch(/[A-Za-z]/);
     }
   });

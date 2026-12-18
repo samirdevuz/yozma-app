@@ -32,6 +32,8 @@ pub enum ErrorKind {
     ReferralInvalid,
     /// Donating voices is switched off, or this person has not agreed to it.
     VoiceRefused,
+    /// The plan does not include this, such as files on Free.
+    PlanRequired,
     /// Anything else the backend or an odd response came up with.
     Server,
 }
@@ -75,6 +77,7 @@ impl CloudError {
             "PROMO_INVALID" => ErrorKind::PromoInvalid,
             "REFERRAL_INVALID" => ErrorKind::ReferralInvalid,
             "VOICE_DISABLED" | "CONSENT_REQUIRED" => ErrorKind::VoiceRefused,
+            "PLAN_REQUIRED" => ErrorKind::PlanRequired,
             _ => ErrorKind::Server,
         };
         Self::new(kind, format!("backend answered {status} {code}"))
@@ -106,7 +109,7 @@ impl CloudError {
             ErrorKind::SpeechFailed | ErrorKind::Server | ErrorKind::PromoInvalid | ErrorKind::ReferralInvalid => {
                 (ErrorCode::SttFailed, true)
             }
-            ErrorKind::VoiceRefused => (ErrorCode::SttFailed, false),
+            ErrorKind::VoiceRefused | ErrorKind::PlanRequired => (ErrorCode::SttFailed, false),
         };
         SttFailure { code, try_fallback, detail: self.detail.clone() }
     }
@@ -204,6 +207,8 @@ pub struct Entitlements {
     pub features: Features,
     #[serde(default)]
     pub limits: PlanLimits,
+    #[serde(default)]
+    pub usage: PlanUsage,
 }
 
 /// Each is false when the backend does not say.
@@ -230,6 +235,24 @@ pub struct PlanLimits {
     pub dictionary_terms: Option<u32>,
     #[serde(default)]
     pub file_seconds: Option<u64>,
+}
+
+/// What has been used of the limits this period. Zero when the backend does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanUsage {
+    #[serde(default)]
+    pub file_seconds: u64,
+}
+
+impl Entitlements {
+    /// Seconds of files left this period. `None` is no limit; a plan without files has none left.
+    pub fn file_seconds_left(&self) -> Option<u64> {
+        if !self.features.files {
+            return Some(0);
+        }
+        self.limits.file_seconds.map(|limit| limit.saturating_sub(self.usage.file_seconds))
+    }
 }
 
 impl Account {

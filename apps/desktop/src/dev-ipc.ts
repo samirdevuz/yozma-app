@@ -8,7 +8,8 @@
 //   http://localhost:1420/?locale=ru&theme=dark
 //   http://localhost:1420/?page=settings&section=system    or account, or privacy
 //   http://localhost:1420/?firstuse         the sheet after setup
-//   http://localhost:1420/?page=insights    or dictionary, snippets, notes, transforms
+//   http://localhost:1420/?page=insights    or dictionary, snippets, notes, files, transforms
+//   http://localhost:1420/?page=files&files=plus   files on Plus (=free for the locked page, =fail for an error)
 //   http://localhost:1420/?page=dictionary&words   with some of one's own words
 //   http://localhost:1420/?invite           the invite window, as on a first visit (&trial for the Plus week)
 
@@ -180,6 +181,9 @@ if (query.has("out")) {
 }
 // `?dictfull` has a plan that keeps three words of one's own, so the dictionary fills up quickly.
 if (query.has("dictfull")) Object.assign(profile, { dictionaryWords: 3 });
+// `?files=plus` has files with 4 hours left, `?files=free` the page locked, `?files=fail` a part failing.
+const files = query.get("files");
+if (files !== null) Object.assign(profile, { files: files !== "free", fileSecondsLeft: files === "free" ? 0 : 4 * 3600 });
 // `?waiting` has the account in line, twelfth.
 if (query.has("waiting")) Object.assign(profile, { waitlistPosition: 12, allowed: false });
 // `?notice` has the owner's maintenance note up and this copy too old.
@@ -388,6 +392,15 @@ mockIPC((command, args) => {
     }
     case "plugin:app|version":
       return "0.3.2";
+    case "file_transcribe_path":
+    case "file_transcribe_bytes":
+      return new Promise((resolve, reject) =>
+        setTimeout(() => {
+          if (files === "fail") reject({ code: "offline", text: "Assalomu alaykum, bugungi uçraşuv", seconds: 0, left: 0 });
+          else resolve({ text: "Assalomu alaykum. Bugungi uçraşuvda yangi tariflarni muhokama qildik.", seconds: 42, secondsLeft: 4 * 3600 - 42 });
+        }, 1500),
+      );
+    case "file_cancel":
     case "copy_text":
     case "mic_test_start":
     case "mic_test_stop":

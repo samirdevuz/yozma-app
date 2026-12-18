@@ -95,6 +95,12 @@ interface Actions : LibraryActions {
     /** Android's share sheet with the invite link. */
     fun shareInvite(link: String)
     fun enterInviteCode(code: String, done: (CodeOutcome) -> Unit)
+    /** Android's file picker, for audio. What is picked goes to text at once. */
+    fun pickAudioFile()
+    /** Stops the file on its way; what came back so far stays. */
+    fun cancelFile()
+    /** Android's share sheet with a text, to send it on or keep it in another app. */
+    fun shareText(text: String)
 }
 
 @Composable

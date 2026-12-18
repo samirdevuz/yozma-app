@@ -40,7 +40,29 @@ pub use yozma_win::hook::Hotkey as DictationKey;
 use yozma_win::hook::{HookControl, HookEvent, KeyboardHook};
 use yozma_win::system::SingleInstance;
 
+pub use yozma_files::decode::EXTENSIONS as FILE_EXTENSIONS;
+pub use yozma_files::{FileError, Progress as FileProgress, ReadError as FileReadError};
 pub use yozma_store::{HistoryRow, Insights, LatencySummary, SnippetRow};
+
+/// The same as dictation sends.
+const FILE_VOCABULARY: usize = 100;
+
+pub enum FileInput {
+    Path(PathBuf),
+    /// Picked in the Hub and read there. The extension helps tell the format.
+    Bytes {
+        bytes: Vec<u8>,
+        extension: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDone {
+    pub text: String,
+    pub seconds: u64,
+    /// The plan's file seconds after this one, when the backend said.
+    pub seconds_left: Option<u64>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioChoice {
@@ -454,6 +476,54 @@ impl App {
         let processed = yozma_core::pipeline::process(&raw, context);
         self.store.replace_text(session_id, &raw, &processed.normalized, &processed.final_text).map_err(|error| error.to_string())?;
         Ok(processed.final_text)
+    }
+
+    /// A file or voice message to text, Plus and Pro: the path of a dropped file, or the bytes of a
+    /// picked one with its extension. The text goes through the same cleanup as a dictation and is
+    /// not kept in the history. Blocks while the parts go: call it from a thread of its own.
+    /// `seconds_left` is the plan's, from the account; the backend checks it again either way.
+    pub fn transcribe_file(
+        &self,
+        file: FileInput,
+        seconds_left: Option<u64>,
+        progress: &dyn Fn(FileProgress),
+        cancel: &AtomicBool,
+    ) -> Result<FileDone, FileError> {
+        let link = self.cloud.as_ref().ok_or(FileError::Cloud { kind: ErrorKind::AuthExpired, text: String::new() })?;
+        let settings = self.store.settings();
+        let dictionary = self.store.dictionary();
+        let options = yozma_files::FileOptions {
+            language_hints: settings.language_hints.clone(),
+            verbatim: settings.stt_mode == yozma_core::settings::SttMode::Verbatim,
+            vocabulary: yozma_text::vocabulary(&dictionary, FILE_VOCABULARY),
+            seconds_left,
+        };
+        let mut source: Box<dyn yozma_files::AudioSource> = match file {
+            FileInput::Path(path) => Box::new(yozma_files::decode::FileSource::new(path)),
+            FileInput::Bytes { bytes, extension } => Box::new(yozma_files::decode::BytesSource::new(bytes, Some(extension))),
+        };
+        let clean = |raw: &str| {
+            let snippets = self.store.snippets();
+            let context = yozma_core::pipeline::Context {
+                settings: &settings,
+                dictionary: &dictionary,
+                snippets: &snippets,
+                style: settings.style_other,
+                plain: false,
+            };
+            yozma_core::pipeline::process(raw, context).final_text
+        };
+        match link.transcribe_file(source.as_mut(), &options, progress, cancel) {
+            Ok(done) => Ok(FileDone {
+                text: clean(&done.text),
+                seconds: done.seconds,
+                seconds_left: done.usage.and_then(|usage| usage.remaining_seconds),
+            }),
+            // What came back before the stop is still worth showing, cleaned up the same way.
+            Err(FileError::Cancelled { text }) => Err(FileError::Cancelled { text: clean(&text) }),
+            Err(FileError::Cloud { kind, text }) => Err(FileError::Cloud { kind, text: clean(&text) }),
+            Err(other) => Err(other),
+        }
     }
 
     /// `None` when dictation does not go through the backend: fake speech or a local key.

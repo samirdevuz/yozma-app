@@ -4652,3 +4652,38 @@ input[type="text"] {
 .shortcut-fn p {
   margin: 0;
 }
+
+/* Files: one place to drop or pick an audio file, and how far it got. */
+.file-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 28px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--card-r);
+  background: var(--card);
+  text-align: center;
+}
+
+.file-drop.over {
+  border-style: solid;
+  border-color: var(--accent, var(--line));
+}
+
+.file-drop p {
+  margin: 0;
+}
+
+.file-drop-title {
+  font-weight: 600;
+}
+
+.file-drop progress {
+  width: min(320px, 100%);
+}
+
+.problem .inline-btn {
+  margin-left: 10px;
+}

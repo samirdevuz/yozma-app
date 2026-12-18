@@ -10,7 +10,7 @@ import app.yozma.core.NoteItem
 import app.yozma.core.PhoneSettings
 import app.yozma.core.SnippetItem
 
-enum class Tab { HOME, DICTIONARY, SNIPPETS, NOTES }
+enum class Tab { HOME, DICTIONARY, SNIPPETS, NOTES, FILES }
 
 /** What the tabs show, read from the local database off the main thread and swapped in at once. */
 class Library {

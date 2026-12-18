@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, CircleUser, Download, Gift, Mic, Moon, NotebookPen, PanelLeft, Scissors, Settings as SettingsIcon, Sun, Wand2 } from "lucide-react";
+import { BarChart3, BookOpen, CircleUser, Download, FileAudio, Gift, Mic, Moon, NotebookPen, PanelLeft, Scissors, Settings as SettingsIcon, Sun, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Art } from "./Art";
 import { DictationPage, FirstUseSheet } from "./DictationPage";
@@ -7,6 +7,7 @@ import { type InsightsTab, InsightsPage } from "./InsightsPage";
 import { type Section, SettingsSheet } from "./SettingsPage";
 import { Setup } from "./Setup";
 import { NotesPage } from "./NotesPage";
+import { FilesPage } from "./FilesPage";
 import { SnippetsPage } from "./SnippetsPage";
 import { TransformsPage } from "./TransformsPage";
 import { NoticeCard, PlansDialog, UsageCard } from "./AccountPanel";
@@ -18,7 +19,7 @@ import { type Referral, type SettingKey, type Settings, finishSetup, recordConse
 import { LocaleContext, type MessageKey, translator } from "./i18n";
 import { useLibraryChanges } from "./library-events";
 
-type Page = "dictation" | "insights" | "dictionary" | "snippets" | "notes" | "transforms";
+type Page = "dictation" | "insights" | "dictionary" | "snippets" | "notes" | "files" | "transforms";
 
 const PAGES: { id: Page; label: MessageKey; Icon: typeof Mic }[] = [
   { id: "dictation", label: "nav.dictation", Icon: Mic },
@@ -26,6 +27,7 @@ const PAGES: { id: Page; label: MessageKey; Icon: typeof Mic }[] = [
   { id: "dictionary", label: "nav.dictionary", Icon: BookOpen },
   { id: "snippets", label: "nav.snippets", Icon: Scissors },
   { id: "notes", label: "nav.notes", Icon: NotebookPen },
+  { id: "files", label: "nav.files", Icon: FileAudio },
   { id: "transforms", label: "nav.transforms", Icon: Wand2 },
 ];
 
@@ -279,6 +281,7 @@ export function App() {
             {page === "dictionary" && <DictionaryPage onPlans={() => setPlansOpen(true)} />}
             {page === "snippets" && <SnippetsPage />}
             {page === "notes" && <NotesPage hotkey={current.hotkey} />}
+            {page === "files" && <FilesPage onPlans={() => setPlansOpen(true)} />}
             {page === "transforms" && <TransformsPage current={current} onChoose={(key, value) => void choose(key, value)} />}
           </main>
         </div>

@@ -17,6 +17,7 @@ yozma-cloud = { path = "../yozma-cloud" }
 yozma-core = { path = "../yozma-core" }
 yozma-store = { path = "../yozma-store" }
 yozma-text = { path = "../yozma-text" }
+yozma-files = { path = "../yozma-files", features = ["decode"] }
 yozma-stt = { path = "../yozma-stt" }
 yozma-win = { path = "../yozma-win" }
 # Test builds only: tinyasr is GPL-3.0 (see yozma-local).

@@ -26,6 +26,7 @@ import app.yozma.ui.I18n
 import app.yozma.ui.Step
 import app.yozma.ui.t
 import app.yozma.ui.CodeOutcome
+import app.yozma.ui.FileStage
 
 /** The consent text the voice dialog shows. Same as `VOICE_CONSENT_VERSION` in packages/shared/src/plans.ts. */
 const val VOICE_CONSENT_VERSION = "2026-11-07"
@@ -50,12 +51,86 @@ class MainActivity : ComponentActivity(), Actions {
         }
         if (!handleLink(intent)) checkLogin()
         openScreen(intent)
+        takeSharedAudio(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleLink(intent)
         openScreen(intent)
+        takeSharedAudio(intent)
+    }
+
+    // ---- Files and voice messages ---------------------------------------------------------------
+
+    private val pickAudio = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { transcribe(it) } }
+
+    override fun pickAudioFile() {
+        try {
+            pickAudio.launch("audio/*")
+        } catch (e: Exception) {
+            Diag.log("Fayl tanlash ochilmadi: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** A voice message or audio file shared from another app, such as Telegram, comes here. */
+    private fun takeSharedAudio(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        if (intent.type?.let { it.startsWith("audio/") || it == "application/ogg" } != true) return
+        @Suppress("DEPRECATION")
+        val uri = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM))
+            ?: return
+        // Handled once: turning the screen does not send it again.
+        intent.action = null
+        if (state.onboarded) state.tab = app.yozma.ui.Tab.FILES
+        transcribe(uri)
+    }
+
+    /**
+     * On a thread of its own: a long file takes minutes, and the other calls share one thread.
+     * The core reads the file twice, first to find where to cut, then to send.
+     */
+    private fun transcribe(uri: Uri) {
+        if (state.file is FileStage.Busy) return
+        state.file = FileStage.Busy()
+        val app = applicationContext
+        val main = android.os.Handler(mainLooper)
+        Thread({
+            val listener = object : app.yozma.core.FileListener {
+                override fun progress(stage: String, part: UInt, parts: UInt, seconds: ULong) {
+                    main.post {
+                        if (state.file is FileStage.Busy) state.file = FileStage.Busy(stage, part.toInt(), parts.toInt(), seconds.toLong())
+                    }
+                }
+            }
+            val outcome = runCatching { Core.get(app).transcribeFile(AudioFileReader(app, uri), listener) }
+            main.post {
+                state.file = when (val done = outcome.getOrNull()) {
+                    is app.yozma.core.FileOutcome.Done -> FileStage.Done(done.text)
+                    is app.yozma.core.FileOutcome.Failed -> FileStage.Failed(done.code, done.text, done.seconds.toLong(), done.left.toLong())
+                    null -> FileStage.Failed("failed", "", 0, 0)
+                }
+                // The minutes left changed, or the plan did.
+                if (state.signedIn) refreshAccount()
+            }
+        }, "yozma-file").start()
+    }
+
+    override fun cancelFile() {
+        Thread({ runCatching { Core.get(applicationContext).cancelFile() } }, "yozma-file-stop").start()
+    }
+
+    override fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        try {
+            startActivity(Intent.createChooser(send, t("files.share")))
+        } catch (e: Exception) {
+            Diag.log("Matnni ulashib bo'lmadi: ${e.javaClass.simpleName}")
+            copy(text)
+        }
     }
 
     /**

@@ -41,6 +41,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="yozma" android:host="auth" android:path="/callback" />
             </intent-filter>
+            <!-- A voice message or audio file shared from another app, Telegram's included, goes to text. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
         </activity>
 
         <!-- "Yozma" in the text-selection menu of every app. -->

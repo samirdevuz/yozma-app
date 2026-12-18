@@ -6,6 +6,7 @@
 //! logs what a person said or typed, or a token.
 
 mod dictation;
+mod files;
 mod invite;
 mod learn;
 mod library;
@@ -171,6 +172,10 @@ pub struct AccountInfo {
     /// How many words of one's own the plan lets the dictionary hold. None is no limit, which is
     /// also what a backend that does not say means.
     pub dictionary_words: Option<u32>,
+    /// Files and voice messages to text. None when the backend did not say.
+    pub files: Option<bool>,
+    /// Seconds of files left this month. None is no limit, or not known.
+    pub file_seconds_left: Option<u64>,
 }
 
 impl From<Account> for AccountInfo {
@@ -191,6 +196,8 @@ impl From<Account> for AccountInfo {
             update_required: account.update_required,
             waitlist_position: account.waitlist.map(|place| place.position),
             onboarded_phone: account.onboarded.phone,
+            files: account.entitlements.as_ref().map(|entitlements| entitlements.features.files),
+            file_seconds_left: account.entitlements.as_ref().and_then(|entitlements| entitlements.file_seconds_left()),
             dictionary_words: account.entitlements.and_then(|entitlements| entitlements.limits.dictionary_terms),
         }
     }
@@ -305,6 +312,8 @@ pub struct Yozma {
     donor: Donor,
     /// Wi-Fi or another network that costs nothing per byte, as Android last said.
     unmetered: Arc<AtomicBool>,
+    /// The stop switch of the file being turned into text, while there is one.
+    file_job: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 #[uniffi::export]
@@ -376,6 +385,7 @@ impl Yozma {
             library,
             donor,
             unmetered,
+            file_job: Mutex::default(),
         }))
     }
 

@@ -93,6 +93,10 @@ export interface Account {
   onboardedDesktop?: boolean;
   /** How many words of their own the plan keeps in the dictionary. Missing or `null` is no limit. */
   dictionaryWords?: number | null;
+  /** Files and voice messages to text, Plus and Pro. Missing or null when the backend did not say. */
+  files?: boolean | null;
+  /** Seconds of files left this month. Null is no limit, or not known. */
+  fileSecondsLeft?: number | null;
 }
 
 /** The backend's word on the login kept in Windows, which on its own proves nothing. */
@@ -282,3 +286,47 @@ export const shortcutCaptureTake = () => invoke<number | null>("shortcut_capture
 /** On a Mac: whether macOS leaves Fn alone. Elsewhere always true. */
 export const fnKeyFree = () => invoke<boolean>("fn_key_free");
 export const openKeyboardSettings = () => invoke<void>("open_keyboard_settings");
+
+/** What the backend said about a file: its text and the plan's seconds left after it. */
+export interface FileDone {
+  text: string;
+  seconds: number;
+  secondsLeft: number | null;
+}
+
+export type FileFailCode =
+  | "plan"
+  | "quota"
+  | "too_long"
+  | "unsupported"
+  | "broken"
+  | "empty"
+  | "cancelled"
+  | "offline"
+  | "signed_out"
+  | "busy"
+  | "failed";
+
+/** `text` is what came back before a stop. `seconds` and `left` come with too_long. */
+export interface FileFail {
+  code: FileFailCode;
+  text: string;
+  seconds: number;
+  left: number;
+}
+
+export interface FileProgress {
+  stage: "reading" | "sending";
+  part: number;
+  parts: number;
+  seconds: number;
+}
+
+export const FILE_PROGRESS = "file-progress";
+/** What the computer can read. Telegram's voice messages are .ogg (opus). */
+export const FILE_EXTENSIONS = ["mp3", "m4a", "aac", "mp4", "ogg", "oga", "opus", "webm", "flac", "wav", "aiff", "caf"] as const;
+
+export const fileTranscribePath = (path: string) => invoke<FileDone>("file_transcribe_path", { path });
+export const fileTranscribeBytes = (bytes: Uint8Array, extension: string) =>
+  invoke<FileDone>("file_transcribe_bytes", bytes, { headers: { "x-file-extension": extension } });
+export const fileCancel = () => invoke<void>("file_cancel");

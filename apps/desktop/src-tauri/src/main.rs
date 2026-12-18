@@ -10,13 +10,15 @@ mod updates;
 use serde::{Deserialize, Serialize};
 #[cfg_attr(target_os = "macos", allow(unused_imports))]
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use updates::Updates;
 use yozma_app::{
-    Account, App, AppConfig, AudioChoice, CloudLink, DictationKey, ErrorKind, LoginCheck, OPEN_HUB_LINK, Provider, Referral, StartError,
-    SttChoice, forward_deep_link,
+    Account, App, AppConfig, AudioChoice, CloudLink, DictationKey, ErrorKind, FileError, FileInput, FileProgress, FileReadError,
+    LoginCheck, OPEN_HUB_LINK, Provider, Referral, StartError, SttChoice, forward_deep_link,
 };
 use yozma_core::Locale;
 use yozma_core::ports::{Notice, SessionStore};
@@ -227,6 +229,10 @@ struct AccountDto {
     onboarded_desktop: bool,
     /// How many words of their own the plan keeps in the dictionary. `None` is no limit.
     dictionary_words: Option<u32>,
+    /// Files and voice messages to text. `None` when the backend did not say.
+    files: Option<bool>,
+    /// Seconds of files left this month. `None` is no limit, or not known.
+    file_seconds_left: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -255,6 +261,8 @@ impl From<Account> for AccountDto {
             update_required: account.update_required,
             waitlist_position: account.waitlist.map(|place| place.position),
             onboarded_desktop: account.onboarded.desktop,
+            files: account.entitlements.as_ref().map(|entitlements| entitlements.features.files),
+            file_seconds_left: account.entitlements.as_ref().and_then(|entitlements| entitlements.file_seconds_left()),
             dictionary_words: account.entitlements.and_then(|entitlements| entitlements.limits.dictionary_terms),
         }
     }
@@ -278,6 +286,143 @@ fn describe(error: impl std::fmt::Display) -> String {
 
 fn cloud<'a>(app: &'a State<'_, App>) -> Result<&'a CloudLink, String> {
     app.cloud().ok_or_else(|| "this build does not use the backend".to_string())
+}
+
+/// One file at a time: the stop switch of the one being turned into text.
+#[derive(Default)]
+struct FileJob(std::sync::Mutex<Option<Arc<AtomicBool>>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileDoneDto {
+    text: String,
+    seconds: u64,
+    seconds_left: Option<u64>,
+}
+
+/// `code` is one of plan, quota, too_long, unsupported, broken, empty, cancelled, offline,
+/// signed_out, busy and failed. `text` is what came back before a stop.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileFailDto {
+    code: &'static str,
+    text: String,
+    seconds: u64,
+    left: u64,
+}
+
+impl FileFailDto {
+    fn code(code: &'static str) -> Self {
+        Self { code, text: String::new(), seconds: 0, left: 0 }
+    }
+}
+
+impl From<FileError> for FileFailDto {
+    fn from(error: FileError) -> Self {
+        match error {
+            FileError::Unreadable(FileReadError::Unsupported) => Self::code("unsupported"),
+            FileError::Unreadable(FileReadError::Broken(detail)) => {
+                log::warn!("a file could not be read: {detail}");
+                Self::code("broken")
+            }
+            FileError::Empty => Self::code("empty"),
+            FileError::TooLong { seconds, left } => Self { code: "too_long", text: String::new(), seconds, left },
+            FileError::Cancelled { text } => Self { text, ..Self::code("cancelled") },
+            FileError::Cloud { kind, text } => Self { text, ..Self::code(cloud_code(kind)) },
+        }
+    }
+}
+
+fn cloud_code(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::PlanRequired | ErrorKind::AccessRestricted => "plan",
+        ErrorKind::QuotaExceeded => "quota",
+        ErrorKind::Offline | ErrorKind::Timeout => "offline",
+        ErrorKind::AuthExpired => "signed_out",
+        _ => "failed",
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct FileProgressDto {
+    /// reading, then sending.
+    stage: &'static str,
+    part: u32,
+    parts: u32,
+    seconds: u64,
+}
+
+/// A file dropped on the Hub: Tauri hands over its path.
+#[tauri::command]
+async fn file_transcribe_path(handle: AppHandle, app: State<'_, App>, path: String) -> Result<FileDoneDto, FileFailDto> {
+    run_file_job(handle, &app, FileInput::Path(PathBuf::from(path))).await
+}
+
+/// A file picked in the Hub, read there: the bytes come as the body, the extension in a header.
+#[tauri::command]
+async fn file_transcribe_bytes(
+    handle: AppHandle,
+    app: State<'_, App>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<FileDoneDto, FileFailDto> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(FileFailDto::code("unsupported"));
+    };
+    let extension = request
+        .headers()
+        .get("x-file-extension")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim_start_matches('.').to_ascii_lowercase())
+        .unwrap_or_default();
+    run_file_job(handle, &app, FileInput::Bytes { bytes: bytes.clone(), extension }).await
+}
+
+#[tauri::command]
+fn file_cancel(job: State<'_, FileJob>) {
+    if let Some(cancel) = job.0.lock().unwrap().as_ref() {
+        cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+async fn run_file_job(handle: AppHandle, app: &App, file: FileInput) -> Result<FileDoneDto, FileFailDto> {
+    let link = app.cloud().ok_or(FileFailDto::code("signed_out"))?;
+    // The plan's word first, so a free account hears so before a long file is read. The backend
+    // checks again on every part.
+    let account = link.account().await.map_err(|error| FileFailDto::code(cloud_code(error.kind)))?;
+    let entitlements = account.entitlements;
+    if entitlements.as_ref().is_some_and(|entitlements| !entitlements.features.files) {
+        return Err(FileFailDto::code("plan"));
+    }
+    let seconds_left = entitlements.and_then(|entitlements| entitlements.file_seconds_left());
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let job = handle.state::<FileJob>();
+        let mut running = job.0.lock().unwrap();
+        if running.is_some() {
+            return Err(FileFailDto::code("busy"));
+        }
+        *running = Some(cancel.clone());
+    }
+    let worker = handle.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let progress = |step: FileProgress| {
+            let dto = match step {
+                FileProgress::Reading { seconds } => FileProgressDto { stage: "reading", part: 0, parts: 0, seconds },
+                FileProgress::Sending { part, parts, seconds } => FileProgressDto { stage: "sending", part, parts, seconds },
+            };
+            let _ = worker.emit("file-progress", dto);
+        };
+        worker.state::<App>().transcribe_file(file, seconds_left, &progress, &cancel)
+    })
+    .await;
+    *handle.state::<FileJob>().0.lock().unwrap() = None;
+    let done = result.map_err(|error| {
+        log::error!("the file job stopped: {error}");
+        FileFailDto::code("failed")
+    })??;
+    Ok(FileDoneDto { text: done.text, seconds: done.seconds, seconds_left: done.seconds_left })
 }
 
 #[tauri::command]
@@ -1063,8 +1208,12 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(core)
         .manage(Updates::default())
+        .manage(FileJob::default())
         .invoke_handler(tauri::generate_handler![
             update_ready,
+            file_transcribe_path,
+            file_transcribe_bytes,
+            file_cancel,
             update_check,
             update_install,
             recent_sessions,

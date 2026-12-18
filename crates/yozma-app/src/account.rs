@@ -317,6 +317,18 @@ impl CloudLink {
             .expect("the transcription panicked")
     }
 
+    /// One audio file or voice message to text, a part at a time. Blocks while the parts go: call
+    /// it from a thread of its own, never from the runtime.
+    pub fn transcribe_file(
+        &self,
+        source: &mut dyn yozma_files::AudioSource,
+        options: &yozma_files::FileOptions,
+        progress: &dyn Fn(yozma_files::Progress),
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<yozma_files::FileText, yozma_files::FileError> {
+        yozma_files::transcribe(source, &self.cloud, &self.runtime, options, progress, cancel)
+    }
+
     pub async fn record_survey(
         &self,
         source: Option<String>,

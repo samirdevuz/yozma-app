@@ -13,6 +13,7 @@ pub mod library;
 pub mod pipeline;
 pub mod ports;
 pub mod record;
+pub mod resample;
 pub mod session;
 pub mod settings;
 pub mod strings;

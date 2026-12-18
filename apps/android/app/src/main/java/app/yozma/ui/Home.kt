@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -210,6 +211,7 @@ private fun MainScreen(screen: Screen, state: AppState, actions: Actions) {
                             Tab.DICTIONARY -> DictionaryTab(state, actions)
                             Tab.SNIPPETS -> SnippetsTab(state, actions)
                             Tab.NOTES -> NotesTab(state, actions)
+                            Tab.FILES -> FilesTab(state, actions)
                         }
                     }
                     state.toast?.let {
@@ -249,6 +251,7 @@ private fun BottomTabs(state: AppState) {
         TabButton(state, Tab.DICTIONARY, Icons.AutoMirrored.Filled.List, t("tab.dictionary"))
         TabButton(state, Tab.SNIPPETS, Icons.Filled.Star, t("tab.snippets"))
         TabButton(state, Tab.NOTES, Icons.Filled.Create, t("tab.notes"))
+        TabButton(state, Tab.FILES, Icons.Filled.PlayArrow, t("tab.files"))
     }
 }
 

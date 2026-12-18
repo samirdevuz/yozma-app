@@ -25,6 +25,7 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 uniffi = "0.29"
 yozma-cloud = { path = "../yozma-cloud" }
 yozma-core = { path = "../yozma-core" }
+yozma-files = { path = "../yozma-files" }
 yozma-store = { path = "../yozma-store" }
 yozma-text = { path = "../yozma-text" }
 
