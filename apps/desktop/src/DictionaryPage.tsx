@@ -1,17 +1,19 @@
 import { Download, Pencil, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDictionaryLimit } from "./AccountPanel";
 import { Art } from "./Art";
 import { PageHead } from "./PageHead";
 import { type DictionaryWord, copyText, dictionaryAdd, dictionaryDelete, dictionaryImport, dictionaryList } from "./api";
 import { useT } from "./i18n";
-import { exportWords } from "./words";
+import { dictionaryIsFull, exportWords, isDictionaryFull, showDictionaryCount } from "./words";
 import { useLibraryChanges } from "./library-events";
 
 /** Shown on the empty banner as examples. The ready-made list works inside and is never listed. */
 const EXAMPLES = ["Toshkent", "Samarqand", "Payme", "Telegram"];
 
-export function DictionaryPage() {
+export function DictionaryPage({ onPlans }: { onPlans: () => void }) {
   const t = useT();
+  const limit = useDictionaryLimit();
   const [words, setWords] = useState<DictionaryWord[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"add" | "import" | null>(null);
@@ -35,6 +37,7 @@ export function DictionaryPage() {
 
   // Only the person's own words, written or learned. The ready-made list keeps working unseen.
   const personal = useMemo(() => words.filter((word) => word.source !== "seed"), [words]);
+  const full = dictionaryIsFull(personal.length, limit);
   const shown = useMemo(() => {
     const wanted = query.trim().toLocaleLowerCase();
     return personal.filter((word) => !wanted || word.term.toLocaleLowerCase().includes(wanted) || word.soundsLike.some((form) => form.toLocaleLowerCase().includes(wanted)));
@@ -78,6 +81,7 @@ export function DictionaryPage() {
       </PageHead>
       <div className="tabs">
         <span className="overline">{t("words.yours")}</span>
+        {showDictionaryCount(personal.length, limit) && <span className="muted">{t("words.count", { count: personal.length, limit })}</span>}
         <div className="tabs-extra">
           {searching ? (
             <input
@@ -104,6 +108,14 @@ export function DictionaryPage() {
         <p className="problem" role="alert">
           {problem}
         </p>
+      )}
+      {full && limit !== null && (
+        <section className="promo" role="status">
+          <p>{t("words.fullNote", { limit })}</p>
+          <button type="button" className="btn soft" onClick={onPlans}>
+            {t("usage.plans")}
+          </button>
+        </section>
       )}
       {personal.length === 0 && (
         <section className="banner tall-banner morning">
@@ -153,19 +165,27 @@ export function DictionaryPage() {
         </ul>
       )}
       {shown.length === 0 && query !== "" && <p className="empty">{t("history.noMatch")}</p>}
-      {dialog === "add" && <AddWordDialog initial={suggested} onClose={() => setDialog(null)} onSaved={refresh} />}
-      {editing && <AddWordDialog initial={editing.term} editing={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
-      {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onSaved={refresh} />}
+      {dialog === "add" && <AddWordDialog initial={suggested} limit={limit} onClose={() => setDialog(null)} onSaved={refresh} />}
+      {editing && <AddWordDialog initial={editing.term} editing={editing} limit={limit} onClose={() => setEditing(null)} onSaved={refresh} />}
+      {dialog === "import" && <ImportDialog full={full} limit={limit} onClose={() => setDialog(null)} onSaved={refresh} />}
     </div>
   );
 }
 
-function AddWordDialog({ initial, editing, onClose, onSaved }: { initial: string; editing?: DictionaryWord; onClose: () => void; onSaved: () => void }) {
+interface AddWordProps {
+  initial: string;
+  editing?: DictionaryWord;
+  limit: number | null;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function AddWordDialog({ initial, editing, limit, onClose, onSaved }: AddWordProps) {
   const t = useT();
   const [correcting, setCorrecting] = useState((editing?.soundsLike.length ?? 0) > 0);
   const [wrong, setWrong] = useState(editing?.soundsLike.join(", ") ?? "");
   const [term, setTerm] = useState(initial);
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState<"invalid" | "full" | null>(null);
   const ready = term.trim() !== "" && (!correcting || wrong.trim() !== "");
 
   const save = async () => {
@@ -176,8 +196,8 @@ function AddWordDialog({ initial, editing, onClose, onSaved }: { initial: string
       if (editing && editing.term !== term.trim()) await dictionaryDelete(editing.term);
       onSaved();
       onClose();
-    } catch {
-      setProblem(true);
+    } catch (error) {
+      setProblem(isDictionaryFull(error) ? "full" : "invalid");
     }
   };
 
@@ -200,7 +220,7 @@ function AddWordDialog({ initial, editing, onClose, onSaved }: { initial: string
         <p className="group-note">{t("words.bothScripts")}</p>
         {problem && (
           <p className="inline-problem" role="alert">
-            {t("words.invalid")}
+            {problem === "full" && limit !== null ? t("words.full", { limit }) : t("words.invalid")}
           </p>
         )}
         <div className="dialog-actions">
@@ -216,7 +236,7 @@ function AddWordDialog({ initial, editing, onClose, onSaved }: { initial: string
   );
 }
 
-function ImportDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function ImportDialog({ full, limit, onClose, onSaved }: { full: boolean; limit: number | null; onClose: () => void; onSaved: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [result, setResult] = useState<number | null>(null);
@@ -244,6 +264,11 @@ function ImportDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =
         {result !== null && (
           <p className="group-note" role="status">
             {t("words.imported", { count: result })}
+          </p>
+        )}
+        {result !== null && full && limit !== null && (
+          <p className="group-note" role="status">
+            {t("words.importFull", { limit })}
           </p>
         )}
         {problem && (

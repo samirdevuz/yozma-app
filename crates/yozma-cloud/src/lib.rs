@@ -14,8 +14,8 @@ mod speech;
 mod usage;
 
 pub use client::{
-    Access, Account, Announcement, Cloud, CloudConfig, CloudError, ErrorKind, LoginCheck, Onboarded, Quota, Referral, ReferralTrial,
-    Surface, WaitlistPlace,
+    Access, Account, Announcement, Cloud, CloudConfig, CloudError, Entitlements, ErrorKind, Features, LoginCheck, Onboarded, PlanLimits,
+    Quota, Referral, ReferralTrial, Surface, WaitlistPlace,
 };
 pub use credentials::{CredentialStore, MemoryCredentials};
 pub use donate::{Donor, SizeLimit, Wanted};

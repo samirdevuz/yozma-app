@@ -310,7 +310,11 @@ class MainActivity : ComponentActivity(), Actions {
         Core.run(this, work) { result ->
             state.toast = result.fold(onSuccess = { done }, onFailure = {
                 Diag.log("O'zgarish saqlanmadi: ${it.javaClass.simpleName}")
-                if (it is app.yozma.core.MobileException.Invalid) t("toast.invalid") else t("toast.failed")
+                when (it) {
+                    is app.yozma.core.MobileException.Invalid -> t("toast.invalid")
+                    is app.yozma.core.MobileException.DictionaryFull -> t("dict.full", state.account?.dictionaryWords?.toString() ?: "")
+                    else -> t("toast.failed")
+                }
             })
             reload()
         }

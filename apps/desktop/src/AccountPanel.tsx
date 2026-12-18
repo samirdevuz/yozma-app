@@ -74,6 +74,13 @@ export function usePlan(): string | null {
   return useProfile(state?.signedIn ?? false, IGNORE, t)?.plan ?? null;
 }
 
+/** How many words of their own the plan keeps in the dictionary, or `null` for no limit. */
+export function useDictionaryLimit(): number | null {
+  const t = useT();
+  const { state } = useAuthState(IGNORE, t);
+  return useProfile(state?.signedIn ?? false, IGNORE, t)?.dictionaryWords ?? null;
+}
+
 /** Nothing is left until the week or the month turns. */
 function wordsOut(profile: Account): boolean {
   return profile.limitWords !== null && profile.usedWords >= profile.limitWords;

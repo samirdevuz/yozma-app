@@ -672,6 +672,10 @@ impl LibraryStore for Store {
         get_setting(&self.reader.lock().unwrap(), STATS_DEVICE_KEY).ok().flatten()
     }
 
+    fn set_dictionary_cap(&self, cap: Option<u32>) {
+        Store::set_dictionary_cap(self, cap);
+    }
+
     fn pending_stats(&self, limit: usize) -> Vec<StatRow> {
         self.flush();
         self.pending_stats_now(limit).unwrap_or_else(|error| {

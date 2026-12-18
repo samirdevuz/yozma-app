@@ -13,6 +13,7 @@ pub use seal::TextKey;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use seal::{SEALED_PREFIX, Sealer};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -408,6 +409,21 @@ fn seed_dictionary(connection: &mut Connection) -> rusqlite::Result<()> {
     transaction.commit()
 }
 
+fn personal_word_count(connection: &Connection) -> rusqlite::Result<u32> {
+    connection
+        .query_row(&format!("SELECT count(*) FROM dictionary_entry WHERE {PERSONAL_WORDS}"), [], |row| row.get::<_, i64>(0))
+        .map(count_u32)
+}
+
+fn is_personal_word(connection: &Connection, norm: &str) -> rusqlite::Result<bool> {
+    let sql = format!("SELECT count(*) FROM dictionary_entry WHERE term_norm = ?1 AND {PERSONAL_WORDS}");
+    Ok(connection.query_row(&sql, params![norm], |row| row.get::<_, i64>(0))? > 0)
+}
+
+fn count_u32(value: i64) -> u32 {
+    u32::try_from(value.max(0)).unwrap_or(u32::MAX)
+}
+
 /// The starting dictionary, where its words are missing. Whatever is there already stays.
 pub(crate) fn insert_seed(connection: &Connection) -> rusqlite::Result<()> {
     let now = now_ms() as i64;
@@ -767,6 +783,8 @@ pub enum StoreError {
     InvalidTerm,
     /// What the Hub sent cannot be kept, and this says why.
     Invalid(&'static str),
+    /// The plan lets this account keep only so many words of its own, and they are all taken.
+    DictionaryFull(u32),
 }
 
 impl From<rusqlite::Error> for StoreError {
@@ -781,6 +799,7 @@ impl std::fmt::Display for StoreError {
             Self::Sqlite(error) => write!(f, "database error: {error}"),
             Self::InvalidTerm => write!(f, "invalid dictionary term"),
             Self::Invalid(what) => write!(f, "cannot keep this: {what}"),
+            Self::DictionaryFull(limit) => write!(f, "the dictionary holds {limit} words on this plan"),
         }
     }
 }
@@ -798,8 +817,16 @@ pub struct Store {
     audio_dir: PathBuf,
     /// Told after a change to anything that follows the account, so it can be sent soon.
     library_listener: Arc<Mutex<Option<Listener>>>,
+    /// How many words of their own the plan keeps, as the backend last said. `NO_CAP` when it set
+    /// none. Only new words are counted against it: whatever is here already keeps working.
+    dictionary_cap: Arc<AtomicU32>,
     _writer: Arc<WriterThread>,
 }
+
+const NO_CAP: u32 = u32::MAX;
+
+/// Words the person wrote or Yozma learned for them, not the starting list.
+const PERSONAL_WORDS: &str = "source IN ('user', 'learned') AND deleted_at IS NULL";
 
 type Listener = Box<dyn Fn() + Send + Sync>;
 
@@ -889,6 +916,7 @@ impl Store {
             sealer,
             audio_dir,
             library_listener: Arc::new(Mutex::new(None)),
+            dictionary_cap: Arc::new(AtomicU32::new(NO_CAP)),
             _writer: Arc::new(WriterThread { writes, thread: Mutex::new(Some(thread)) }),
         })
     }
@@ -929,14 +957,36 @@ impl Store {
         let (term, norm) = normalize_term(term).map_err(|_| StoreError::InvalidTerm)?;
         let forms: Vec<&str> = sounds_like.iter().map(|form| form.trim()).filter(|form| !form.is_empty()).take(MAX_SOUNDS_LIKE).collect();
         let now = now_ms() as i64;
-        self.reader.lock().unwrap().execute(
+        let reader = self.reader.lock().unwrap();
+        if let Some(limit) = self.dictionary_cap()
+            && !is_personal_word(&reader, &norm)?
+            && personal_word_count(&reader)? >= limit
+        {
+            return Err(StoreError::DictionaryFull(limit));
+        }
+        reader.execute(
             "INSERT INTO dictionary_entry (term, term_norm, sounds_like, created_at, updated_at, dirty) VALUES (?1, ?2, ?3, ?4, ?4, 1)
              ON CONFLICT (locale, term_norm) DO UPDATE SET term = ?1, source = 'user', updated_at = ?4, deleted_at = NULL, dirty = 1,
                  sounds_like = CASE WHEN ?3 = '' THEN sounds_like ELSE ?3 END",
             params![term, norm, forms.join("\n"), now],
         )?;
+        drop(reader);
         self.library_changed();
         Ok(())
+    }
+
+    /// What the backend says this account's plan allows. Words already kept are never taken away.
+    pub fn set_dictionary_cap(&self, cap: Option<u32>) {
+        self.dictionary_cap.store(cap.unwrap_or(NO_CAP), Ordering::Relaxed);
+    }
+
+    pub fn dictionary_cap(&self) -> Option<u32> {
+        Some(self.dictionary_cap.load(Ordering::Relaxed)).filter(|&cap| cap != NO_CAP)
+    }
+
+    /// Words the person wrote or Yozma learned, the ones a plan's limit counts.
+    pub fn personal_word_count(&self) -> Result<u32, StoreError> {
+        Ok(personal_word_count(&self.reader.lock().unwrap())?)
     }
 
     /// A word Yozma picked up from someone correcting a dictation, with what was heard instead.
@@ -944,12 +994,21 @@ impl Store {
     pub fn learn_term(&self, term: &str, heard: &str) -> Result<bool, StoreError> {
         let (term, norm) = normalize_term(term).map_err(|_| StoreError::InvalidTerm)?;
         let now = now_ms() as i64;
-        let added = self.reader.lock().unwrap().execute(
+        let reader = self.reader.lock().unwrap();
+        // A full dictionary still learns how a word it has sounds, but takes in no new word.
+        if let Some(limit) = self.dictionary_cap()
+            && personal_word_count(&reader)? >= limit
+            && !is_personal_word(&reader, &norm)?
+        {
+            return Ok(false);
+        }
+        let added = reader.execute(
             "INSERT INTO dictionary_entry (term, term_norm, sounds_like, source, created_at, updated_at, dirty) VALUES (?1, ?2, ?3, 'learned', ?4, ?4, 1)
              ON CONFLICT (locale, term_norm) DO UPDATE SET sounds_like = CASE WHEN sounds_like = '' THEN ?3 ELSE sounds_like || char(10) || ?3 END, updated_at = ?4, dirty = 1
              WHERE source = 'learned' AND deleted_at IS NULL AND instr(char(10) || sounds_like || char(10), char(10) || ?3 || char(10)) = 0",
             params![term, norm, heard.trim(), now],
         )?;
+        drop(reader);
         if added > 0 {
             self.library_changed();
         }
@@ -1822,6 +1881,31 @@ mod tests {
         let words = [("Aziz".to_string(), vec![]), ("   ".to_string(), vec![]), ("Nodira".to_string(), vec!["nadira".to_string()])];
         assert_eq!(store.import_terms(&words), 2);
         assert_eq!(entry(&store, "Nodira").unwrap().sounds_like, ["nadira"]);
+    }
+
+    #[test]
+    fn a_plans_dictionary_limit_stops_new_words_and_keeps_the_rest() {
+        let temp = Temp::new("dictionary-cap");
+        let store = open_store(&temp.0);
+        store.add_term("Aziz", &[]).unwrap();
+        store.add_term("Nodira", &[]).unwrap();
+        store.set_dictionary_cap(Some(2));
+        assert_eq!(store.personal_word_count().unwrap(), 2);
+        assert!(matches!(store.add_term("Dilshod", &[]), Err(StoreError::DictionaryFull(2))));
+        store.add_term("Aziz", &["aziiz".into()]).expect("a word already kept can still be edited");
+        assert_eq!(store.import_terms(&[("Dilshod".into(), vec![]), ("Nodira".into(), vec![])]), 1, "only the word already there");
+        assert!(!store.learn_term("Clarion", "klarion").unwrap(), "no new word is learned when full");
+        assert!(entry(&store, "Payme").is_some(), "the starting list is not counted and keeps working");
+
+        store.delete_term("Nodira").unwrap();
+        store.add_term("Dilshod", &[]).expect("a free place can be taken again");
+
+        store.set_dictionary_cap(Some(1));
+        assert!(entry(&store, "Aziz").is_some() && entry(&store, "Dilshod").is_some(), "a smaller plan takes nothing away");
+
+        store.set_dictionary_cap(None);
+        store.add_term("Nodira", &[]).expect("no limit");
+        assert!(store.learn_term("Clarion", "klarion").unwrap());
     }
 
     #[test]

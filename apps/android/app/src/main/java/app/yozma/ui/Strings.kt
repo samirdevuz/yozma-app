@@ -396,6 +396,17 @@ private val TEXTS: Map<String, Array<String>> = mapOf(
     ),
     "dict.add" to arrayOf("Qöşiş", "Добавить", "Add"),
     "dict.none" to arrayOf("Hali öz sözlaringiz yöq.", "Своих слов пока нет.", "No words of your own yet."),
+    "dict.count" to arrayOf("{0} / {1} söz", "{0} / {1} слов", "{0} / {1} words"),
+    "dict.full" to arrayOf(
+        "Luğat töldi: tarifingizda {0} tagaça öz sözingiz sığadi.",
+        "Словарь заполнен: на вашем тарифе до {0} своих слов.",
+        "The dictionary is full: your plan holds up to {0} words of your own.",
+    ),
+    "dict.fullNote" to arrayOf(
+        "Tarifingizda luğatga {0} tagaça öz sözingiz sığadi. [[Plus]] va [[Pro]] tariflarida çeklov yöq.",
+        "На вашем тарифе в словаре до {0} своих слов. В тарифах Plus и Pro ограничения нет.",
+        "Your plan holds up to {0} words of your own. Plus and Pro have no limit.",
+    ),
     "snip.explain" to arrayOf(
         "Qisqa söz ayting, Yozma uning örniga töliq matnni yozadi. Masalan, «manzilim» deganda uy manzilingiz.",
         "Скажите короткое слово, и Yozma впишет вместо него полный текст. Например, ваш адрес по слову «адрес».",

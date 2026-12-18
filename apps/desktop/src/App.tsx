@@ -276,7 +276,7 @@ export function App() {
               />
             )}
             {page === "insights" && <InsightsPage tab={insightsTab} onTab={setInsightsTab} />}
-            {page === "dictionary" && <DictionaryPage />}
+            {page === "dictionary" && <DictionaryPage onPlans={() => setPlansOpen(true)} />}
             {page === "snippets" && <SnippetsPage />}
             {page === "notes" && <NotesPage hotkey={current.hotkey} />}
             {page === "transforms" && <TransformsPage current={current} onChoose={(key, value) => void choose(key, value)} />}

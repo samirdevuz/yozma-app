@@ -519,6 +519,33 @@ async fn the_profile_is_read_and_tells_the_tier() {
 }
 
 #[tokio::test]
+async fn the_dictionary_limit_comes_with_the_plan_and_every_listener_hears_it() {
+    let refresh = pair("a", "r2");
+    let mut profile: serde_json::Value = serde_json::from_str(ACCOUNT).unwrap();
+    profile["entitlements"] = serde_json::json!({
+        "plan": "free", "resetsAt": 0, "period": "week",
+        "features": { "customStyles": false, "files": false, "librarySync": true, "historySync": false, "realtime": false },
+        "limits": { "cloudWords": 1000, "maxDictationSeconds": 300, "dictionaryTerms": 50, "fileSeconds": 0, "kotibSeconds": null },
+        "usage": { "cloudWords": 0 }, "defaults": ["dictionaryTerms"],
+    });
+    let profile = profile.to_string();
+    let (url, _, _) = backend(vec![(200, &refresh), (200, &profile), (200, ACCOUNT)]).await;
+    let (cloud, _) = client(&url, Some("r1"));
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    for name in ["sync", "screen"] {
+        let log = heard.clone();
+        cloud.on_account(move |account| log.lock().unwrap().push((name, account.dictionary_limit())));
+    }
+    let account = cloud.account().await.unwrap();
+    assert_eq!(account.dictionary_limit(), Some(50));
+    let entitlements = account.entitlements.unwrap();
+    assert!(entitlements.features.library_sync && !entitlements.features.custom_styles);
+    assert_eq!(entitlements.limits.file_seconds, Some(0));
+    assert_eq!(cloud.account().await.unwrap().dictionary_limit(), None, "an older backend sets no limit");
+    assert_eq!(*heard.lock().unwrap(), [("sync", Some(50)), ("screen", Some(50)), ("sync", None), ("screen", None)]);
+}
+
+#[tokio::test]
 async fn runpay_is_independent_of_legacy_payments_and_uses_the_order_endpoint() {
     let refresh = pair("a", "r2");
     let mut profile: serde_json::Value = serde_json::from_str(ACCOUNT).unwrap();

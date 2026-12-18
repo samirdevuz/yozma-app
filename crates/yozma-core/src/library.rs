@@ -155,4 +155,7 @@ pub trait LibraryStore: Send + Sync {
     fn apply_stats(&self, _account: &str, _rows: &[RemoteStat], _cursor: u64) -> Result<(), String> {
         Ok(())
     }
+    /// How many words of their own the account's plan lets someone keep in the dictionary, as the
+    /// backend says. `None` is no limit, which is also what a backend that says nothing means.
+    fn set_dictionary_cap(&self, _cap: Option<u32>) {}
 }

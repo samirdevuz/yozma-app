@@ -103,10 +103,28 @@ fun DictionaryTab(state: AppState, actions: Actions) {
     var heard by remember { mutableStateOf("") }
     // The ready-made list works inside and is never shown: only one's own and learned words are.
     val own = state.library.terms.filter { it.own }
+    // The plan's cap on one's own words, when it has one. The server decides; this only explains.
+    val limit = state.account?.dictionaryWords?.toInt()
+    val full = limit != null && own.size >= limit
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             TabBanner(R.drawable.art_banner_dictionary, t("tab.dictionary"), t("dict.explain"))
+            // Far below the limit the count is only noise.
+            if (limit != null && own.size * 2 >= limit) {
+                Text(t("dict.count", own.size, limit), style = Yozma.Small, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            }
+            if (full) {
+                CardBox(Modifier.padding(bottom = 12.dp)) {
+                    Text(t("dict.fullNote", limit ?: 0), style = Yozma.Body)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        t("settings.plans"),
+                        style = Yozma.Label.copy(color = Yozma.Green),
+                        modifier = Modifier.clickable { actions.openUrl("https://yozma.app/#pricing") }.padding(vertical = 4.dp),
+                    )
+                }
+            }
             CardBox {
                 Field(term, { term = it }, t("dict.word"))
                 Spacer(Modifier.height(8.dp))

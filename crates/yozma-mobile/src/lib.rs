@@ -106,6 +106,8 @@ pub enum MobileError {
     /// A value from Kotlin the core does not know, such as an unknown provider.
     Invalid,
     Server,
+    /// The dictionary already holds as many words of one's own as the account's plan allows.
+    DictionaryFull,
 }
 
 impl std::fmt::Display for MobileError {
@@ -166,6 +168,9 @@ pub struct AccountInfo {
     /// This account went through the setup on a phone before, this one or another. False from a
     /// backend that does not say.
     pub onboarded_phone: bool,
+    /// How many words of one's own the plan lets the dictionary hold. None is no limit, which is
+    /// also what a backend that does not say means.
+    pub dictionary_words: Option<u32>,
 }
 
 impl From<Account> for AccountInfo {
@@ -186,6 +191,7 @@ impl From<Account> for AccountInfo {
             update_required: account.update_required,
             waitlist_position: account.waitlist.map(|place| place.position),
             onboarded_phone: account.onboarded.phone,
+            dictionary_words: account.entitlements.and_then(|entitlements| entitlements.limits.dictionary_terms),
         }
     }
 }
@@ -257,6 +263,8 @@ impl SessionStore for DonatingStore {
     }
 }
 
+// UniFFI hands the account to Kotlin by value, so boxing it would gain nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum LoginState {
     SignedIn {
@@ -865,6 +873,14 @@ mod tests {
         assert_eq!(own[0].term, "Payme");
         assert_eq!(own[0].sounds_like, ["peymi"]);
         assert_eq!(yozma.add_term("  ".into(), vec![]), Err(MobileError::Invalid));
+
+        // A plan that holds one word of one's own: the next new word is refused by name, the word
+        // already there can still be changed.
+        yozma.store.set_dictionary_cap(Some(1));
+        assert_eq!(yozma.add_term("Click".into(), vec![]), Err(MobileError::DictionaryFull));
+        yozma.add_term("Payme".into(), vec!["peyme".into()]).unwrap();
+        yozma.store.set_dictionary_cap(None);
+        yozma.add_term("Click".into(), vec![]).unwrap();
 
         yozma.save_snippet(None, "manzil".into(), "Toshkent, Chilonzor 5".into()).unwrap();
         let snippets = yozma.snippets().unwrap();

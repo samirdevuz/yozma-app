@@ -224,6 +224,8 @@ struct AccountDto {
     waitlist_position: Option<u64>,
     /// This account went through the setup on a computer before, here or elsewhere.
     onboarded_desktop: bool,
+    /// How many words of their own the plan keeps in the dictionary. `None` is no limit.
+    dictionary_words: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -252,6 +254,7 @@ impl From<Account> for AccountDto {
             update_required: account.update_required,
             waitlist_position: account.waitlist.map(|place| place.position),
             onboarded_desktop: account.onboarded.desktop,
+            dictionary_words: account.entitlements.and_then(|entitlements| entitlements.limits.dictionary_terms),
         }
     }
 }
@@ -265,6 +268,9 @@ enum LoginCheckDto {
 }
 
 /// Errors reach the Hub as a plain string, already free of any text the user dictated.
+/// What the Hub reads when a new word does not fit the plan. The same text is in `words.ts`.
+const DICTIONARY_FULL: &str = "DICTIONARY_FULL";
+
 fn describe(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
@@ -538,7 +544,11 @@ fn dictionary_list(app: State<'_, App>) -> Vec<DictionaryWordDto> {
 
 #[tauri::command]
 fn dictionary_add(app: State<'_, App>, term: String, sounds_like: Vec<String>) -> Result<(), String> {
-    app.store().add_term(&term, &sounds_like).map_err(describe)?;
+    app.store().add_term(&term, &sounds_like).map_err(|error| match error {
+        // The Hub tells this apart from a bad word, and offers the plans.
+        yozma_store::StoreError::DictionaryFull(_) => DICTIONARY_FULL.to_string(),
+        other => describe(other),
+    })?;
     app.settings_changed();
     Ok(())
 }

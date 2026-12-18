@@ -89,6 +89,8 @@ export interface Account {
   waitlistPosition: number | null;
   /** This account went through the setup on a computer before, this one or another. */
   onboardedDesktop?: boolean;
+  /** How many words of their own the plan keeps in the dictionary. Missing or `null` is no limit. */
+  dictionaryWords?: number | null;
 }
 
 /** The backend's word on the login kept in Windows, which on its own proves nothing. */

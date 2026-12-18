@@ -190,6 +190,54 @@ pub struct Account {
     /// which means nowhere as far as anyone can tell.
     #[serde(default)]
     pub onboarded: Onboarded,
+    /// What the plan opens beyond words, and its limits. Missing from a backend older than Plus,
+    /// or one that could not read them just then.
+    #[serde(default)]
+    pub entitlements: Option<Entitlements>,
+}
+
+/// What the plan opens beyond words (docs/api/plus-contract.md in the server's repository). Only
+/// the parts the app reads; the rest of the answer is ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub struct Entitlements {
+    #[serde(default)]
+    pub features: Features,
+    #[serde(default)]
+    pub limits: PlanLimits,
+}
+
+/// Each is false when the backend does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Features {
+    #[serde(default)]
+    pub custom_styles: bool,
+    #[serde(default)]
+    pub files: bool,
+    #[serde(default)]
+    pub history_sync: bool,
+    #[serde(default)]
+    pub library_sync: bool,
+    #[serde(default)]
+    pub early_access: bool,
+}
+
+/// `None` is no limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanLimits {
+    #[serde(default)]
+    pub dictionary_terms: Option<u32>,
+    #[serde(default)]
+    pub file_seconds: Option<u64>,
+}
+
+impl Account {
+    /// How many words of one's own the plan lets the dictionary hold. `None` is no limit, which is
+    /// also what a backend that does not say means.
+    pub fn dictionary_limit(&self) -> Option<u32> {
+        self.entitlements.and_then(|entitlements| entitlements.limits.dictionary_terms)
+    }
 }
 
 /// Each kind of device goes through the setup once per account, not once per installation.
@@ -310,6 +358,7 @@ pub struct CloudConfig {
 }
 
 pub type AccessListener = Box<dyn Fn(Access) + Send + Sync>;
+pub type AccountListener = Box<dyn Fn(&Account) + Send + Sync>;
 
 pub struct Cloud {
     pub(crate) config: CloudConfig,
@@ -323,6 +372,7 @@ pub struct Cloud {
     /// someone who just signed out may want another account.
     pub(crate) skip_site_session: std::sync::atomic::AtomicBool,
     access_listener: Mutex<Option<AccessListener>>,
+    account_listeners: Mutex<Vec<AccountListener>>,
 }
 
 impl std::fmt::Debug for Cloud {
@@ -355,6 +405,7 @@ impl Cloud {
             pending_login: Mutex::new(None),
             skip_site_session: std::sync::atomic::AtomicBool::new(false),
             access_listener: Mutex::new(None),
+            account_listeners: Mutex::new(Vec::new()),
         }))
     }
 
@@ -365,6 +416,18 @@ impl Cloud {
     /// Called whenever the backend says which tier this account is on.
     pub fn on_access(&self, listener: impl Fn(Access) + Send + Sync + 'static) {
         *self.access_listener.lock().unwrap() = Some(Box::new(listener));
+    }
+
+    /// Called whenever the whole profile is read again: `/v1/me` and a promo code. Each listener
+    /// is kept.
+    pub fn on_account(&self, listener: impl Fn(&Account) + Send + Sync + 'static) {
+        self.account_listeners.lock().unwrap().push(Box::new(listener));
+    }
+
+    fn tell_account(&self, account: &Account) {
+        for listener in self.account_listeners.lock().unwrap().iter() {
+            listener(account);
+        }
     }
 
     pub(crate) fn tell_access(&self, access: Access) {
@@ -492,6 +555,7 @@ impl Cloud {
         let bytes = self.authorized(|http| http.get(&url).timeout(REQUEST_TIMEOUT)).await?;
         let account: Account = parse(&bytes)?;
         self.tell_access(account.access);
+        self.tell_account(&account);
         Ok(account)
     }
 
@@ -621,6 +685,7 @@ impl Cloud {
     pub async fn redeem_promo(&self, code: &str) -> Result<Account, CloudError> {
         let account: Account = self.post_json("/v1/me/promo", serde_json::json!({ "code": code }).to_string()).await?;
         self.tell_access(account.access);
+        self.tell_account(&account);
         Ok(account)
     }
 

@@ -133,7 +133,10 @@ impl Yozma {
 
     pub fn add_term(&self, term: String, sounds_like: Vec<String>) -> Result<(), MobileError> {
         let heard: Vec<String> = sounds_like.into_iter().map(|said| said.trim().to_string()).filter(|said| !said.is_empty()).collect();
-        self.store.add_term(term.trim(), &heard).map_err(input)
+        self.store.add_term(term.trim(), &heard).map_err(|error| match error {
+            StoreError::DictionaryFull(_) => MobileError::DictionaryFull,
+            other => input(other),
+        })
     }
 
     pub fn delete_term(&self, term: String) -> Result<(), MobileError> {

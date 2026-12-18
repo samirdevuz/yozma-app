@@ -177,6 +177,8 @@ if (query.has("out")) {
   const limit = plan === "plus" ? 12_000 : plan === "pro" ? 30_000 : 1000;
   Object.assign(profile, { plan, usedWords: limit, limitWords: limit, period: plan === "free" ? "week" : "plan" });
 }
+// `?dictfull` has a plan that keeps three words of one's own, so the dictionary fills up quickly.
+if (query.has("dictfull")) Object.assign(profile, { dictionaryWords: 3 });
 // `?waiting` has the account in line, twelfth.
 if (query.has("waiting")) Object.assign(profile, { waitlistPosition: 12, allowed: false });
 // `?notice` has the owner's maintenance note up and this copy too old.
@@ -262,6 +264,9 @@ mockIPC((command, args) => {
     case "dictionary_list":
       return dictionary;
     case "dictionary_add":
+      if (profile.dictionaryWords != null && dictionary.filter((word) => word.source !== "seed").length >= profile.dictionaryWords) {
+        throw new Error("DICTIONARY_FULL");
+      }
       dictionary = [{ term: (args as { term: string }).term, soundsLike: (args as { soundsLike: string[] }).soundsLike, source: "user" }, ...dictionary];
       return undefined;
     case "dictionary_delete":
