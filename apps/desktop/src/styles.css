@@ -4687,3 +4687,20 @@ input[type="text"] {
 .problem .inline-btn {
   margin-left: 10px;
 }
+
+/* History sync: the digits two devices compare, and the recovery code. */
+.sync-code {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.sync-code.recovery {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
+}

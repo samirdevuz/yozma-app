@@ -1173,7 +1173,8 @@ mod tests {
         let path = dir.join("yozma.db");
         {
             let mut old = Connection::open(&path).unwrap();
-            let before = crate::MIGRATIONS.len() - 1;
+            // Up to the one that gave each dictation its account, whatever came after it.
+            let before = crate::MIGRATIONS.iter().position(|migration| migration.contains("ADD COLUMN account TEXT")).unwrap();
             for migration in &crate::MIGRATIONS[..before] {
                 old.execute_batch(migration).unwrap();
             }

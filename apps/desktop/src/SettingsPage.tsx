@@ -2,6 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { Check, CircleUser, CreditCard, Laptop, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, Type } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { AccountPanel, PlansDialog, usePlan } from "./AccountPanel";
+import { HistorySync } from "./HistorySync";
 import { withKeycap } from "./Keycap";
 import { Select } from "./Select";
 import { MicDialog } from "./MicDialog";
@@ -319,6 +320,7 @@ function Privacy({ current, onChoose }: Shared) {
   const t = useT();
   const [problem, setProblem] = useState<string | null>(null);
   const [cleared, setCleared] = useState(false);
+  const [synced, setSynced] = useState(false);
 
   const clear = async () => {
     try {
@@ -354,13 +356,17 @@ function Privacy({ current, onChoose }: Shared) {
         <ToggleRow label="settings.saveAudio" hint="settings.saveAudioHint" on={current.save_audio === "on"} onChange={(on) => onChoose("save_audio", on ? "on" : "off")} />
         <ToggleRow label="settings.learnWords" hint="settings.learnWordsHint" on={current.learn_words === "on"} onChange={(on) => onChoose("learn_words", on ? "on" : "off")} />
         <div className="group-row">
-          <h3>{t("settings.clearTitle")}</h3>
+          <div>
+            <h3>{t("settings.clearTitle")}</h3>
+            {synced && <p>{t("settings.clearSyncedHint")}</p>}
+          </div>
           <button type="button" className="btn wide" disabled={cleared} onClick={() => void clear()}>
             {t(cleared ? "settings.cleared" : "dictation.clear")}
           </button>
         </div>
       </div>
-      <p className="group-note">{t("settings.privacyNote")}</p>
+      <p className="group-note">{t(synced ? "settings.privacyNoteSynced" : "settings.privacyNote")}</p>
+      <HistorySync onSynced={setSynced} />
       <VoiceDonation initial={current.voice_donation === "on"} />
     </>
   );

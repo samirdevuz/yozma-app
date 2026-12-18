@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWin
 use updates::Updates;
 use yozma_app::{
     Account, App, AppConfig, AudioChoice, CloudLink, DictationKey, ErrorKind, FileError, FileInput, FileProgress, FileReadError,
-    LoginCheck, OPEN_HUB_LINK, Provider, Referral, StartError, SttChoice, forward_deep_link,
+    HistorySync, HistorySyncError, LoginCheck, OPEN_HUB_LINK, Provider, Referral, StartError, SttChoice, TurnedOn, forward_deep_link,
 };
 use yozma_core::Locale;
 use yozma_core::ports::{Notice, SessionStore};
@@ -423,6 +423,113 @@ async fn run_file_job(handle: AppHandle, app: &App, file: FileInput) -> Result<F
         FileFailDto::code("failed")
     })??;
     Ok(FileDoneDto { text: done.text, seconds: done.seconds, seconds_left: done.seconds_left })
+}
+
+/// The history sync, for the privacy settings.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistorySyncDto {
+    /// not_on_plan, off, waiting or on.
+    state: &'static str,
+    /// While waiting: the six digits to match on a device that has the key.
+    code: Option<String>,
+    waiting: Vec<WaitingDeviceDto>,
+    recovery: bool,
+    items: u64,
+    limit_items: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaitingDeviceDto {
+    device_id: String,
+    platform: String,
+    registered_at: u64,
+}
+
+/// first (with the recovery code, shown once), joined, or waiting (with the digits).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TurnedOnDto {
+    kind: &'static str,
+    recovery_code: Option<String>,
+    code: Option<String>,
+}
+
+/// plan, wrong_code, no_key, full, offline, signed_out or failed.
+fn history_code(error: HistorySyncError) -> String {
+    match error {
+        HistorySyncError::NotOnPlan => "plan",
+        HistorySyncError::WrongCode => "wrong_code",
+        HistorySyncError::NoKey => "no_key",
+        HistorySyncError::Full => "full",
+        HistorySyncError::Cloud(error) if matches!(error.kind, ErrorKind::Offline | ErrorKind::Timeout) => "offline",
+        HistorySyncError::Cloud(error) if error.kind == ErrorKind::AuthExpired => "signed_out",
+        other => {
+            log::warn!("history sync: {other}");
+            "failed"
+        }
+    }
+    .to_string()
+}
+
+#[tauri::command]
+async fn history_sync(app: State<'_, App>) -> Result<HistorySyncDto, String> {
+    let empty = |state| HistorySyncDto { state, code: None, waiting: Vec::new(), recovery: false, items: 0, limit_items: None };
+    Ok(match cloud(&app)?.history_sync().await.map_err(history_code)? {
+        HistorySync::NotOnPlan => empty("not_on_plan"),
+        HistorySync::Off => empty("off"),
+        HistorySync::WaitingForApproval { code } => HistorySyncDto { code: Some(code), ..empty("waiting") },
+        HistorySync::On(details) => HistorySyncDto {
+            waiting: details
+                .waiting
+                .into_iter()
+                .map(|device| WaitingDeviceDto {
+                    device_id: device.device_id,
+                    platform: device.platform,
+                    registered_at: device.registered_at,
+                })
+                .collect(),
+            recovery: details.recovery,
+            items: details.usage.items,
+            limit_items: details.usage.limit_items,
+            ..empty("on")
+        },
+    })
+}
+
+#[tauri::command]
+async fn history_sync_on(app: State<'_, App>) -> Result<TurnedOnDto, String> {
+    Ok(match cloud(&app)?.turn_on_history_sync().await.map_err(history_code)? {
+        TurnedOn::First { recovery_code } => TurnedOnDto { kind: "first", recovery_code: Some(recovery_code), code: None },
+        TurnedOn::Joined => TurnedOnDto { kind: "joined", recovery_code: None, code: None },
+        TurnedOn::WaitingForApproval { code } => TurnedOnDto { kind: "waiting", recovery_code: None, code: Some(code) },
+    })
+}
+
+#[tauri::command]
+async fn history_sync_approve(app: State<'_, App>, device_id: String, code: String) -> Result<(), String> {
+    cloud(&app)?.approve_history_device(device_id, code).await.map_err(history_code)
+}
+
+#[tauri::command]
+async fn history_sync_recover(app: State<'_, App>, code: String) -> Result<(), String> {
+    cloud(&app)?.recover_history(code).await.map_err(history_code)
+}
+
+#[tauri::command]
+async fn history_sync_new_code(app: State<'_, App>) -> Result<String, String> {
+    cloud(&app)?.new_history_recovery_code().await.map_err(history_code)
+}
+
+#[tauri::command]
+async fn history_sync_off(app: State<'_, App>) -> Result<(), String> {
+    cloud(&app)?.turn_off_history_sync().await.map_err(history_code)
+}
+
+#[tauri::command]
+async fn history_sync_start_over(app: State<'_, App>) -> Result<(), String> {
+    cloud(&app)?.start_history_over().await.map_err(history_code)
 }
 
 #[tauri::command]
@@ -1214,6 +1321,13 @@ fn main() {
             file_transcribe_path,
             file_transcribe_bytes,
             file_cancel,
+            history_sync,
+            history_sync_on,
+            history_sync_approve,
+            history_sync_recover,
+            history_sync_new_code,
+            history_sync_off,
+            history_sync_start_over,
             update_check,
             update_install,
             recent_sessions,

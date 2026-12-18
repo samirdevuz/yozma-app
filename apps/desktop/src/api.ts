@@ -330,3 +330,33 @@ export const fileTranscribePath = (path: string) => invoke<FileDone>("file_trans
 export const fileTranscribeBytes = (bytes: Uint8Array, extension: string) =>
   invoke<FileDone>("file_transcribe_bytes", bytes, { headers: { "x-file-extension": extension } });
 export const fileCancel = () => invoke<void>("file_cancel");
+
+/** The dictation history on the account's other devices, sealed on the devices. Plus and Pro. */
+export interface HistorySyncState {
+  state: "not_on_plan" | "off" | "waiting" | "on";
+  /** While waiting: the six digits to match on a device that has the key. */
+  code: string | null;
+  /** Devices of the account waiting for this one to approve them. */
+  waiting: { deviceId: string; platform: string; registeredAt: number }[];
+  recovery: boolean;
+  items: number;
+  limitItems: number | null;
+}
+
+export interface TurnedOn {
+  kind: "first" | "joined" | "waiting";
+  /** Only on the account's first device, shown once. */
+  recoveryCode: string | null;
+  code: string | null;
+}
+
+/** plan, wrong_code, no_key, full, offline, signed_out or failed. */
+export type HistorySyncFail = string;
+
+export const historySync = () => invoke<HistorySyncState>("history_sync");
+export const historySyncOn = () => invoke<TurnedOn>("history_sync_on");
+export const historySyncApprove = (deviceId: string, code: string) => invoke<void>("history_sync_approve", { deviceId, code });
+export const historySyncRecover = (code: string) => invoke<void>("history_sync_recover", { code });
+export const historySyncNewCode = () => invoke<string>("history_sync_new_code");
+export const historySyncOff = () => invoke<void>("history_sync_off");
+export const historySyncStartOver = () => invoke<void>("history_sync_start_over");

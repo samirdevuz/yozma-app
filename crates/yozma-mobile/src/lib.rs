@@ -7,6 +7,7 @@
 
 mod dictation;
 mod files;
+mod history;
 mod invite;
 mod learn;
 mod library;
@@ -314,6 +315,8 @@ pub struct Yozma {
     unmetered: Arc<AtomicBool>,
     /// The stop switch of the file being turned into text, while there is one.
     file_job: Mutex<Option<Arc<AtomicBool>>>,
+    /// The dictation history on the account's other devices, sealed there. Plus and Pro.
+    history: yozma_cloud::history::HistorySyncRunner,
 }
 
 #[uniffi::export]
@@ -355,6 +358,8 @@ impl Yozma {
             }
         });
         store.on_library_change(library.nudger());
+        // Dictations from another device show the next time the history screen reads.
+        let history = yozma_cloud::history::HistorySyncRunner::start(runtime.handle(), cloud.clone(), Arc::new(store.clone()), || {});
         // The plan's limits have to be right from the first dictation, and they come with the profile.
         let early = cloud.clone();
         runtime.spawn(async move {
@@ -386,6 +391,7 @@ impl Yozma {
             donor,
             unmetered,
             file_job: Mutex::default(),
+            history,
         }))
     }
 

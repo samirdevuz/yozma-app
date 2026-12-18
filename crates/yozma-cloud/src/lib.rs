@@ -7,6 +7,7 @@ mod client;
 mod credentials;
 mod donate;
 mod files;
+pub mod history;
 mod library;
 mod login;
 mod rewrite;
@@ -15,8 +16,8 @@ mod speech;
 mod usage;
 
 pub use client::{
-    Access, Account, Announcement, Cloud, CloudConfig, CloudError, Entitlements, ErrorKind, Features, LoginCheck, Onboarded, PlanLimits,
-    PlanUsage, Quota, Referral, ReferralTrial, Surface, WaitlistPlace,
+    Access, Account, Announcement, Cloud, CloudConfig, CloudError, Entitlements, ErrorKind, Features, Identity, LoginCheck, Onboarded,
+    PlanLimits, PlanUsage, Quota, Referral, ReferralTrial, Surface, WaitlistPlace,
 };
 pub use credentials::{CredentialStore, MemoryCredentials};
 pub use donate::{Donor, SizeLimit, Wanted};

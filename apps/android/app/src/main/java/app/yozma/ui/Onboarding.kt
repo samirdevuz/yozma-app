@@ -101,6 +101,14 @@ interface Actions : LibraryActions {
     fun cancelFile()
     /** Android's share sheet with a text, to send it on or keep it in another app. */
     fun shareText(text: String)
+    fun loadHistorySync()
+    fun turnOnHistorySync()
+    fun turnOffHistorySync()
+    /** `code` is the six digits the person read on the waiting device. */
+    fun approveHistoryDevice(deviceId: String, code: String)
+    fun recoverHistory(code: String)
+    fun newRecoveryCode()
+    fun startHistoryOver()
 }
 
 @Composable

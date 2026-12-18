@@ -120,6 +120,47 @@ class MainActivity : ComponentActivity(), Actions {
         Thread({ runCatching { Core.get(applicationContext).cancelFile() } }, "yozma-file-stop").start()
     }
 
+    // ---- History sync ---------------------------------------------------------------------------
+
+    override fun loadHistorySync() {
+        Core.run(this, { it.historySync() }) { result ->
+            result.onSuccess {
+                state.historySync = it
+                state.syncProblem = null
+            }.onFailure { state.historySync = null }
+        }
+    }
+
+    /** One step at a time; the screen reads the state again after each. */
+    private fun syncStep(work: (app.yozma.core.Yozma) -> Unit) {
+        if (state.syncBusy) return
+        state.syncBusy = true
+        state.syncProblem = null
+        Core.run(this, work) { result ->
+            state.syncBusy = false
+            result.onFailure { state.syncProblem = app.yozma.ui.syncProblem(it) }
+            loadHistorySync()
+        }
+    }
+
+    override fun turnOnHistorySync() = syncStep { core ->
+        val turned = core.turnOnHistorySync()
+        turned.recoveryCode?.let { code -> runOnUiThread { state.recoveryCode = code } }
+    }
+
+    override fun turnOffHistorySync() = syncStep { it.turnOffHistorySync() }
+
+    override fun approveHistoryDevice(deviceId: String, code: String) = syncStep { it.approveHistoryDevice(deviceId, code) }
+
+    override fun recoverHistory(code: String) = syncStep { it.recoverHistory(code) }
+
+    override fun newRecoveryCode() = syncStep { core ->
+        val code = core.newHistoryRecoveryCode()
+        runOnUiThread { state.recoveryCode = code }
+    }
+
+    override fun startHistoryOver() = syncStep { it.startHistoryOver() }
+
     override fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

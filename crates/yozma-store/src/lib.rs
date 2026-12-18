@@ -5,6 +5,7 @@
 //! and its text being inserted, and a disk flush must not be felt there.
 
 mod audio_files;
+mod history_sync;
 mod library;
 mod seal;
 
@@ -331,6 +332,24 @@ const MIGRATIONS: &[&str] = &[
         words INTEGER NOT NULL,
         dirty INTEGER NOT NULL,
         PRIMARY KEY (account, category)
+    );
+"#,
+    r#"
+    -- The dictation history on the account's other devices, sealed there (history_sync.rs). Each
+    -- dictation gets a sync id, a uuid apart from its local id, the first time it is sent. What
+    -- is here already is sent too, once the person turns the sync on.
+    ALTER TABLE dictation_session ADD COLUMN sync_id TEXT;
+    ALTER TABLE dictation_session ADD COLUMN sync_updated INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE dictation_session ADD COLUMN sync_sent INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX dictation_session_sync ON dictation_session (sync_id) WHERE sync_id IS NOT NULL;
+
+    -- A synced dictation the person deleted here, until the other devices hear of it. What the
+    -- retention period removes stays on the other devices: that is this device's choice only.
+    CREATE TABLE history_tombstone (
+        sync_id TEXT PRIMARY KEY,
+        account TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        sent INTEGER NOT NULL DEFAULT 0
     );
 "#,
 ];
@@ -1468,6 +1487,7 @@ impl Store {
     pub fn clear_history(&self) -> Result<(), StoreError> {
         self.flush();
         let reader = self.reader.lock().unwrap();
+        history_sync::bury(&reader, OF_CURRENT_ACCOUNT, [])?;
         reader.execute(&format!("DELETE FROM dictation_session AS s WHERE {OF_CURRENT_ACCOUNT}"), [])?;
         audio_files::sweep(&self.audio_dir, &reader);
         Ok(())
@@ -1490,7 +1510,10 @@ impl Store {
     /// One dictation, its text and its audio. The statistics keep its words: they were said.
     pub fn delete_session(&self, session_id: &str) -> Result<(), StoreError> {
         self.flush();
-        self.reader.lock().unwrap().execute("DELETE FROM dictation_session WHERE id = ?1", params![session_id])?;
+        let reader = self.reader.lock().unwrap();
+        history_sync::bury(&reader, "s.id = ?1", params![session_id])?;
+        reader.execute("DELETE FROM dictation_session WHERE id = ?1", params![session_id])?;
+        drop(reader);
         audio_files::remove(&self.audio_dir, session_id);
         Ok(())
     }
@@ -1508,8 +1531,8 @@ impl Store {
         let Some(original) = stored.and_then(|stored| sealer.open(&stored, session_id, "normalized")) else { return Ok(None) };
         upsert_draft(&reader, sealer, session_id, "final", &original)?;
         reader.execute(
-            "UPDATE dictation_session SET word_count = ?2 WHERE id = ?1",
-            params![session_id, yozma_core::pipeline::word_count(&original)],
+            "UPDATE dictation_session SET word_count = ?2, sync_sent = 0, sync_updated = ?3 WHERE id = ?1",
+            params![session_id, yozma_core::pipeline::word_count(&original), now_ms() as i64],
         )?;
         Ok(Some(original))
     }
@@ -1526,8 +1549,9 @@ impl Store {
         }
         let words = yozma_core::pipeline::word_count(final_text);
         transaction.execute(
-            "UPDATE dictation_session SET word_count = ?2, state = CASE WHEN state = 'failed' THEN 'copied' ELSE state END, error_code = NULL WHERE id = ?1",
-            params![session_id, words],
+            "UPDATE dictation_session SET word_count = ?2, state = CASE WHEN state = 'failed' THEN 'copied' ELSE state END, error_code = NULL,
+                 sync_sent = 0, sync_updated = ?3 WHERE id = ?1",
+            params![session_id, words, now_ms() as i64],
         )?;
         let first_time = transaction
             .execute("UPDATE dictation_session SET counted = 1 WHERE id = ?1 AND counted = 0 AND ?2 > 0", params![session_id, words])?

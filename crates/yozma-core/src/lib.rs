@@ -9,6 +9,7 @@ pub mod audio;
 pub mod engine;
 pub mod errors;
 pub mod fake;
+pub mod history_sync;
 pub mod library;
 pub mod pipeline;
 pub mod ports;

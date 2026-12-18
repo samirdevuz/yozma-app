@@ -30,6 +30,12 @@ class AppState(private val prefs: SharedPreferences, val version: String) {
     var creatingNote by mutableStateOf(false)
     /** A short line at the bottom of the screen after an action, cleared by the next one. */
     var toast by mutableStateOf<String?>(null)
+    /** The history sync for the settings: null until read, or when signed out. */
+    var historySync by mutableStateOf<app.yozma.core.HistorySyncInfo?>(null)
+    /** Shown once, right after the account's first device made the key or a new code was made. */
+    var recoveryCode by mutableStateOf<String?>(null)
+    var syncProblem by mutableStateOf<String?>(null)
+    var syncBusy by mutableStateOf(false)
     /** The file or voice message being turned into text, or how that ended. */
     var file by mutableStateOf<FileStage>(FileStage.Idle)
     /** A newer version on the site, for copies installed from it. */

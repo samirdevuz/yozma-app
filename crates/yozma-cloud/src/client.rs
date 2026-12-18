@@ -34,6 +34,10 @@ pub enum ErrorKind {
     VoiceRefused,
     /// The plan does not include this, such as files on Free.
     PlanRequired,
+    /// Nothing there yet, such as a device's envelope before another device approved it.
+    NotFound,
+    /// Someone else was first, such as another device making the history's sync key.
+    Conflict,
     /// Anything else the backend or an odd response came up with.
     Server,
 }
@@ -78,6 +82,8 @@ impl CloudError {
             "REFERRAL_INVALID" => ErrorKind::ReferralInvalid,
             "VOICE_DISABLED" | "CONSENT_REQUIRED" => ErrorKind::VoiceRefused,
             "PLAN_REQUIRED" => ErrorKind::PlanRequired,
+            "NOT_FOUND" => ErrorKind::NotFound,
+            "CONFLICT" => ErrorKind::Conflict,
             _ => ErrorKind::Server,
         };
         Self::new(kind, format!("backend answered {status} {code}"))
@@ -106,9 +112,12 @@ impl CloudError {
             ErrorKind::QuotaExceeded => (ErrorCode::QuotaExceeded, false),
             ErrorKind::RateLimited => (ErrorCode::SttFailed, false),
             ErrorKind::SpeechTimeout => (ErrorCode::SttTimeout, true),
-            ErrorKind::SpeechFailed | ErrorKind::Server | ErrorKind::PromoInvalid | ErrorKind::ReferralInvalid => {
-                (ErrorCode::SttFailed, true)
-            }
+            ErrorKind::SpeechFailed
+            | ErrorKind::Server
+            | ErrorKind::PromoInvalid
+            | ErrorKind::ReferralInvalid
+            | ErrorKind::NotFound
+            | ErrorKind::Conflict => (ErrorCode::SttFailed, true),
             ErrorKind::VoiceRefused | ErrorKind::PlanRequired => (ErrorCode::SttFailed, false),
         };
         SttFailure { code, try_fallback, detail: self.detail.clone() }
@@ -545,6 +554,13 @@ impl Cloud {
         read(response).await
     }
 
+    /// Who the access token says is signed in, and on which of the account's devices. Read from
+    /// the token itself, which only the backend checks: good for naming, never for trust.
+    pub async fn identity(&self) -> Result<Identity, CloudError> {
+        let token = self.access_token().await?;
+        identity_of(&token).ok_or_else(|| CloudError::new(ErrorKind::Server, "the access token does not say who it is for"))
+    }
+
     /// Sends with the current access token. If the backend rejects it, gets a new one and tries
     /// once more. `build` runs for each try, because a request cannot be sent twice.
     pub(crate) async fn authorized(&self, build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Vec<u8>, CloudError> {
@@ -786,6 +802,22 @@ async fn read(response: reqwest::Response) -> Result<(u16, Vec<u8>), CloudError>
     Ok((status, bytes.to_vec()))
 }
 
+/// The account and the device an access token was made for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub account: String,
+    pub device: String,
+}
+
+/// The middle of a JWT, as the backend makes it: `sub` the account, `did` the device.
+fn identity_of(token: &str) -> Option<Identity> {
+    use base64::Engine as _;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    Some(Identity { account: claims["sub"].as_str()?.to_string(), device: claims["did"].as_str()?.to_string() })
+}
+
 pub(crate) fn parse<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, CloudError> {
     serde_json::from_slice(bytes).map_err(|_| CloudError::new(ErrorKind::Server, "unreadable answer from the backend"))
 }
@@ -793,6 +825,14 @@ pub(crate) fn parse<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, Clo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_access_token_says_whose_it_is_and_for_which_device() {
+        // {"sub":"u-1","did":"d-9","exp":1}
+        let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1LTEiLCJkaWQiOiJkLTkiLCJleHAiOjF9.c2ln";
+        assert_eq!(identity_of(token), Some(Identity { account: "u-1".into(), device: "d-9".into() }));
+        assert_eq!(identity_of("not-a-token"), None);
+    }
 
     #[test]
     fn tokens_only_travel_encrypted_except_on_this_machine() {

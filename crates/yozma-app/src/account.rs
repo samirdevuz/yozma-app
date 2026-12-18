@@ -4,6 +4,7 @@
 use crate::deeplink::listen_for_links;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
+use yozma_cloud::history::{HistorySync, HistorySyncError, HistorySyncRunner, TurnedOn};
 use yozma_cloud::{
     Account, Cloud, CredentialStore, LibrarySync, LoginCheck, LoginProblem, MemoryCredentials, Provider, Surface, UnsentEvent, UsageOutbox,
     flush_usage, report_usage_forever,
@@ -152,6 +153,8 @@ pub struct CloudLink {
     on_login_finished: Arc<Mutex<Option<Listener>>>,
     /// The words, snippets, notes and settings that follow the account.
     library: LibrarySync,
+    /// The dictation history on the account's other devices, sealed there. Plus and Pro.
+    history: HistorySyncRunner,
 }
 
 impl CloudLink {
@@ -163,7 +166,10 @@ impl CloudLink {
         runtime: Handle,
         on_pulled: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let library = LibrarySync::start(&runtime, cloud.clone(), Arc::new(store.clone()), on_pulled);
+        let on_pulled: Arc<dyn Fn() + Send + Sync> = Arc::new(on_pulled);
+        let library_pulled = on_pulled.clone();
+        let library = LibrarySync::start(&runtime, cloud.clone(), Arc::new(store.clone()), move || library_pulled());
+        let history = HistorySyncRunner::start(&runtime, cloud.clone(), Arc::new(store.clone()), move || on_pulled());
         store.on_library_change(library.nudger());
         let link = Self {
             cloud,
@@ -173,6 +179,7 @@ impl CloudLink {
             login_problem: Arc::new(Mutex::new(None)),
             on_login_finished: Arc::new(Mutex::new(None)),
             library,
+            history,
         };
         runtime.spawn(report_usage_forever(link.cloud.clone(), Arc::new(StoreOutbox(store))));
         runtime.spawn(learn_the_tier(link.cloud.clone()));
@@ -327,6 +334,51 @@ impl CloudLink {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<yozma_files::FileText, yozma_files::FileError> {
         yozma_files::transcribe(source, &self.cloud, &self.runtime, options, progress, cancel)
+    }
+
+    /// Where the history sync stands for this computer.
+    pub async fn history_sync(&self) -> Result<HistorySync, HistorySyncError> {
+        let history = self.history.clone();
+        self.history.nudge();
+        self.runtime.spawn(async move { history.status().await }).await.expect("the history sync panicked")
+    }
+
+    pub async fn turn_on_history_sync(&self) -> Result<TurnedOn, HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime.spawn(async move { history.turn_on().await }).await.expect("the history sync panicked")
+    }
+
+    /// `code` is what the person read on the waiting device.
+    pub async fn approve_history_device(&self, device_id: String, code: String) -> Result<(), HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime
+            .spawn(async move {
+                let HistorySync::On(details) = history.status().await? else { return Err(HistorySyncError::NoKey) };
+                let device = details.waiting.into_iter().find(|device| device.device_id == device_id).ok_or(HistorySyncError::WrongCode)?;
+                history.approve(&device, &code).await
+            })
+            .await
+            .expect("the history sync panicked")
+    }
+
+    pub async fn recover_history(&self, code: String) -> Result<(), HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime.spawn(async move { history.recover(&code).await }).await.expect("the history sync panicked")
+    }
+
+    pub async fn new_history_recovery_code(&self) -> Result<String, HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime.spawn(async move { history.new_recovery_code().await }).await.expect("the history sync panicked")
+    }
+
+    pub async fn turn_off_history_sync(&self) -> Result<(), HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime.spawn(async move { history.turn_off().await }).await.expect("the history sync panicked")
+    }
+
+    pub async fn start_history_over(&self) -> Result<(), HistorySyncError> {
+        let history = self.history.clone();
+        self.runtime.spawn(async move { history.start_over().await }).await.expect("the history sync panicked")
     }
 
     pub async fn record_survey(

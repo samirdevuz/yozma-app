@@ -195,7 +195,10 @@ fun Settings(state: AppState, actions: Actions) {
             ) { actions.setRetention(it) }
             Text(t("settings.local"), style = Yozma.Small, modifier = Modifier.padding(bottom = 8.dp))
             Link(t("settings.clear"), Yozma.Muted) { confirmClear = true }
+            if (state.historySync?.state == "on") Text(t("settings.clearSynced"), style = Yozma.Small, modifier = Modifier.padding(bottom = 8.dp))
         }
+
+        if (state.signedIn) HistorySyncGroup(state, actions)
 
         Group(t("settings.help")) {
             Link(t("link.privacy")) { actions.openUrl(PRIVACY) }

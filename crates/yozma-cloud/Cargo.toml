@@ -7,7 +7,14 @@ publish.workspace = true
 description = "The app's side of the backend: sign-in, access and refresh tokens, speech tokens, usage reports"
 
 [dependencies]
+aes-gcm = "0.10"
+# The history's sync key: Argon2id for the recovery code, X25519 and HKDF to hand it between devices.
+argon2 = "0.5"
 base64 = "0.22"
+data-encoding = "2"
+hkdf = "0.12"
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+zeroize = "1"
 getrandom = "0.3"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }

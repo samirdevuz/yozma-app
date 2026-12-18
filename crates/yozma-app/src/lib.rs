@@ -28,6 +28,7 @@ pub use account::{CloudLink, CredentialChoice, OPEN_HUB_LINK, text_key};
 pub use deeplink::forward_deep_link;
 pub use setup::MicTest;
 pub use yozma_audio::input_device_names;
+pub use yozma_cloud::history::{HistorySync, HistorySyncError, TurnedOn};
 pub use yozma_cloud::{Account, CloudError, ErrorKind, LoginCheck, LoginProblem, Provider, Referral};
 pub use yozma_core::ports::BarAction;
 use yozma_store::Store;

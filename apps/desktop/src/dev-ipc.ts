@@ -184,6 +184,9 @@ if (query.has("dictfull")) Object.assign(profile, { dictionaryWords: 3 });
 // `?files=plus` has files with 4 hours left, `?files=free` the page locked, `?files=fail` a part failing.
 const files = query.get("files");
 if (files !== null) Object.assign(profile, { files: files !== "free", fileSecondsLeft: files === "free" ? 0 : 4 * 3600 });
+// `?sync=on` shows the history sync on with a device waiting, `?sync=waiting` this computer
+// waiting, `?sync=off` off, `?sync=free` locked to Plus and Pro.
+const sync = query.get("sync");
 // `?waiting` has the account in line, twelfth.
 if (query.has("waiting")) Object.assign(profile, { waitlistPosition: 12, allowed: false });
 // `?notice` has the owner's maintenance note up and this copy too old.
@@ -400,6 +403,25 @@ mockIPC((command, args) => {
           else resolve({ text: "Assalomu alaykum. Bugungi uçraşuvda yangi tariflarni muhokama qildik.", seconds: 42, secondsLeft: 4 * 3600 - 42 });
         }, 1500),
       );
+    case "history_sync":
+      if (sync === null) throw "signed_out";
+      return {
+        state: sync === "free" ? "not_on_plan" : sync === "waiting" ? "waiting" : sync === "on" ? "on" : "off",
+        code: sync === "waiting" ? "482913" : null,
+        waiting: sync === "on" ? [{ deviceId: "d-2", platform: "android", registeredAt: now }] : [],
+        recovery: true,
+        items: 1284,
+        limitItems: 10000,
+      };
+    case "history_sync_on":
+      return { kind: "first", recoveryCode: "K7M2-QXAB-4ZTR-9PLW-HN3C-E6YD-RU5S-VB2F", code: null };
+    case "history_sync_new_code":
+      return "TQ4M-8XNA-WZ3K-P7RC-JD2E-5LHY-UB6V-SG9F";
+    case "history_sync_approve":
+    case "history_sync_recover":
+    case "history_sync_off":
+    case "history_sync_start_over":
+      return undefined;
     case "file_cancel":
     case "copy_text":
     case "mic_test_start":
